@@ -2725,3 +2725,203 @@ test("waves share the budget, and a step too long for them is refused before it 
   for (let i = 0; i < 2; i++) w.step(long / 2);
   assert.equal(w.waveState(0)[0], taken + steps);
 });
+
+// ---- soft blocks (addSoftBlock)
+
+const FOAM = { nx: 1, ny: 1, nz: 1, cell: 0.05, x: 0, y: 0, z: 0, young: 1e5, poisson: 0.3, density: 1000, damping: 0.005, friction: 0.5 };
+function addSoft(w, o = {}) {
+  const c = { ...FOAM, ...o };
+  return w.addSoftBlock(c.nx, c.ny, c.nz, c.cell, c.x, c.y, c.z, c.young, c.poisson, c.density, c.damping, c.friction);
+}
+const corners = (w, i = 0) => {
+  const list = w.softBlockPositions(i);
+  return Array.from({ length: list.length / 3 }, (_, n) => Array.from(list.subarray(3 * n, 3 * n + 3)));
+};
+
+// oracle: a fall of n steps of h is g h^2 n (n + 1) / 2 (default gravity 9.81), sideways it goes on
+test("a poked soft block flies as one and lands on the ground", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addSoft(w, { nx: 2, y: 3 }), 0);
+  const start = corners(w);
+  assert.equal(start.length, 12);
+  assert.equal(w.pokeSoftBlock(0, 0, 3, 0, 1, 2, 0, -1), 12);
+  for (let n = 1; n <= 30; n++) {
+    w.step(DT);
+    const fall = (9.81 * DT * DT * n * (n + 1)) / 2;
+    corners(w).forEach((p, i) => [2 * n * DT, -fall, -n * DT].forEach((d, c) => {
+      assert.ok(Math.abs(p[c] - start[i][c] - d) < 1e-9, `step ${n}, vertex ${i}: ${p}`);
+    }));
+  }
+  let deepest = 0;
+  for (let n = 0; n < 240; n++) {
+    w.step(DT);
+    deepest = Math.min(deepest, ...corners(w).map((p) => p[1]));
+  }
+  assert.ok(deepest > -0.05 * 0.05, `${deepest}`);
+  // it lies there with its shape, a little lower than its height by its weight
+  const heights = corners(w).map((p) => p[1]).sort((a, b) => a - b);
+  assert.ok(Math.abs(heights[0]) < 1e-6 && heights[11] > 0.049 && heights[11] < 0.1, `${heights}`);
+  const lying = corners(w);
+  for (let n = 0; n < 60; n++) w.step(DT);
+  corners(w).forEach((p, i) => p.forEach((x, c) => assert.ok(Math.abs(x - lying[i][c]) < 1e-6)));
+});
+
+// oracle: the volume inside a closed skin, by the divergence theorem
+test("the skin of a soft block is closed and faces out", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addSoft(w, { nx: 2, ny: 1, nz: 3, cell: 0.1, x: 5, y: 1, z: -4 }), 0);
+  const p = corners(w);
+  const skin = w.softBlockSurface(0);
+  assert.equal(skin.length, 3 * 4 * (2 + 3 + 6));
+  const edges = new Set();
+  let volume = 0;
+  for (let t = 0; t < skin.length; t += 3) {
+    const [a, b, c] = skin.subarray(t, t + 3);
+    for (const [m, n] of [[a, b], [b, c], [c, a]]) if (!edges.delete(`${n} ${m}`)) edges.add(`${m} ${n}`);
+    const [u, v, q] = [p[a], p[b], p[c]];
+    volume += (u[0] * (v[1] * q[2] - v[2] * q[1]) + u[1] * (v[2] * q[0] - v[0] * q[2]) + u[2] * (v[0] * q[1] - v[1] * q[0])) / 6;
+  }
+  assert.equal(edges.size, 0);
+  assert.ok(Math.abs(volume - 6e-3) < 1e-12, `${volume}`);
+});
+
+// two blocks thrown at the ground and poked on the way
+function cushions() {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addSoft(w, { nx: 2, ny: 2, nz: 1, y: 0.3, young: 2e4, density: 300 }), 0);
+  assert.equal(addSoft(w, { nx: 3, x: 1, y: 0.1, cell: 0.04, poisson: 0.45, damping: 0.02, friction: 0.8 }), 1);
+  let step = 0;
+  const run = (n) => {
+    for (let k = 0; k < n; k++, step++) {
+      if (step % 25 === 5) {
+        const i = (step - 5) / 25 % 2;
+        const [x, y, z] = corners(w, i)[step % 8];
+        assert.ok(w.pokeSoftBlock(i, x, y, z, 0.045, 1.5, -2 + 2 * i, 0.75) >= 1);
+      }
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+test("soft blocks rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run } = cushions();
+  run(40);
+  const blob = w.snapshotWorld();
+  const reads = (o) => [0, 1].map((i) => Array.from(o.softBlockPositions(i)));
+  const saved = reads(w);
+  for (let n = 0; n < 40; n++) w.step(DT);
+  const [end, last] = [Array.from(w.snapshotWorld()), reads(w)];
+  assert.notDeepEqual(last, saved);
+  const other = cushions();
+  other.run(3);
+  for (const o of [w, other.w]) {
+    o.restoreWorld(blob);
+    assert.deepEqual(reads(o), saved);
+    for (let n = 0; n < 40; n++) o.step(DT);
+    assert.deepEqual(Array.from(o.snapshotWorld()), end);
+    assert.deepEqual(reads(o), last);
+  }
+});
+
+// golden (changed on purpose only, with its twin the_cushions_end_on_the_pinned_digest in
+// src/binding_api.rs): the scene after 90 steps ends on these bytes in WebAssembly as natively
+test("the cushions' digest is the golden the native platforms compute", () => {
+  const { w, run } = cushions();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "@@DIGEST@@");
+});
+
+test("a world with another soft block is another world, and takes no snapshot of this one", () => {
+  const make = (o = {}, act = () => {}) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addSoft(w, { nx: 2, ...o }), 0, JSON.stringify(o));
+    act(w);
+    w.step(DT);
+    return w;
+  };
+  const laid = [{ nx: 1 }, { nx: 1, ny: 2 }, { nz: 2 }, { cell: 0.06 }, { young: 1.1e5 }, { poisson: 0.2 }, { density: 900 }, { damping: 0 }, { friction: 0.4 }];
+  const placed = [{ x: 1 }, { y: 1 }, { z: 1 }];
+  const poke = (w) => assert.equal(w.pokeSoftBlock(0, 0, 0, 0, 0, 0, 1, 0), 1);
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const all = [digest(make()), digest(make(null)), ...[...laid, ...placed].map((o) => digest(make(o))), digest(make({}, poke))];
+  assert.equal(all.length, 15);
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(digest(make()), all[0]);
+  const blob = make().snapshotWorld();
+  for (const o of laid) {
+    const w = make(o);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(o));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // where it lies is state: the snapshot brings its place along
+  const moved = make({ x: 1 });
+  moved.restoreWorld(blob);
+  assert.equal(digest(moved), all[0]);
+});
+
+test("a soft block's arguments are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addSoft(w), 0);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity];
+  const outside = {
+    nx: [0, 17, 2 ** 32 - 1], ny: [0, 17], nz: [0, 17],
+    cell: [0.0049, 1.01, 0, -0.05, ...odd],
+    x: [-1000.1, 1000.1, ...odd], y: [-1e-6, 1000.1, ...odd], z: [-1000.1, 1000.1, ...odd],
+    young: [9999, 1.01e7, 0, ...odd], poisson: [-0.01, 0.4501, ...odd], density: [9.9, 5001, ...odd],
+    damping: [-1e-6, 0.1001, ...odd], friction: [-0.01, 1.01, ...odd],
+  };
+  assert.deepEqual(Object.keys(outside), Object.keys(FOAM));
+  for (const [k, list] of Object.entries(outside)) for (const v of list) assert.equal(addSoft(w, { [k]: v }), undefined, `${k} ${v}`);
+  const pokes = [[1, 0, 0, 0, 0.1, 1, 0, 0], [0, 9, 0, 0, 0.1, 1, 0, 0], [0, 0, 0, 0, -0.1, 1, 0, 0], [0, 0, 0, 0, 1001, 1, 0, 0], ...[5, 6, 7].flatMap((i) => [10.01, -10.01].map((v) => [0, 0, 0, 0, 0.1, 0, 0, 0].with(i, v))), ...[1, 2, 3, 4, 5, 6, 7].flatMap((i) => odd.map((v) => [0, 0, 0, 0, 0.1, 0, 0, 0].with(i, v)))];
+  for (const p of pokes) assert.equal(w.pokeSoftBlock(...p), undefined, `${p}`);
+  assert.deepEqual([w.softBlockPositions(1), w.softBlockSurface(1)], [undefined, undefined]);
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // the ends of the ranges are taken: each in a world of its own
+  const ends = { cell: [0.005, 0.5], x: [-1000, 1000], y: [0, 1000], z: [-1000, 1000], young: [1e4, 1e7], poisson: [0, 0.45], density: [10, 5000], damping: [0, 0.1], friction: [0, 1] };
+  for (const [k, list] of Object.entries(ends)) for (const v of list) assert.equal(addSoft(new WasmPhysicsWorld(), { [k]: v }), 0, `${k} ${v}`);
+});
+
+// oracle: the numbers of the doc of addSoftBlock, added up here
+test("soft blocks share the budget, and a step too long for them is refused before it begins", () => {
+  const bar = 59408;
+  const cube = 3681;
+  for (const o of [{ nx: 8 }, { ny: 5, nz: 2 }, { nx: 3, nz: 3 }, { nx: 2, ny: 5, nz: 2 }, { nx: 3, ny: 2, nz: 3 }]) {
+    assert.equal(addSoft(new WasmPhysicsWorld(), { young: 1e6, ...o }), undefined, JSON.stringify(o));
+  }
+  for (const o of [{ nx: 4, ny: 2, nz: 2 }, { nx: 2, ny: 4, nz: 2 }, { nx: 2, ny: 2, nz: 4 }]) {
+    assert.equal(addSoft(new WasmPhysicsWorld(), { young: 1e6, ...o }), 0, JSON.stringify(o));
+  }
+  const w = new WasmPhysicsWorld();
+  assert.equal(addSoft(w, { ny: 7, young: 1e6 }), 0);
+  assert.equal(addSoft(w, { x: 1 }), 1);
+  assert.ok(bar + cube <= 65536 && bar + 2 * cube > 65536);
+  assert.equal(addSoft(w, { x: 2 }), undefined);
+  // one step a frame; the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const before = Array.from(w.snapshotWorld());
+  const places = corners(w, 1);
+  for (const [dt, says] of [[2.5 * DT, `${2 * (bar + cube)} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  w.step(DT);
+  assert.notDeepEqual(corners(w, 1), places);
+});
+
+// oracle: density * g * longest side against half of young, the longest side whichever way it lies
+test("a block too soft for its weight is refused, by the gravity of its world", () => {
+  const soft = { young: 1e4, cell: 0.1 };
+  // 1000 * g * 0.2 = 5000 at g = 25
+  for (const [g, fits] of [[24.9, true], [25.1, false]]) {
+    for (const o of [{ nx: 2 }, { ny: 2 }, { nz: 2 }]) {
+      const w = WasmPhysicsWorld.withConfig(0, -g, 0, 8, 0);
+      assert.equal(addSoft(w, { ...soft, ...o }), fits ? 0 : undefined, `${g} ${JSON.stringify(o)}`);
+    }
+  }
+  assert.equal(addSoft(WasmPhysicsWorld.withConfig(18, 0, 18, 8, 0), { ...soft, nx: 2 }), undefined);
+});

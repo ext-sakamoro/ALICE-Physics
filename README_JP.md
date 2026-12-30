@@ -183,7 +183,7 @@ API の詳細は [docs.rs](https://docs.rs/alice-physics) を参照
 | 剛体 | XPBD ソルバー (時間方向 Gauss-Seidel バックエンドも選択可)、スリープとアイランド、CCD、ロールバック用の状態シリアライズ |
 | 衝突 | GJK / EPA、線形 BVH または永続的な動的 AABB 木のブロードフェーズ、箱・球・カプセル・円柱・円錐・楕円体・トーラス・くさび・凸包・複合形状・三角形メッシュ・高さ場・SDF コライダー、それらの実形状に対する world の ray クエリ (`PhysicsWorld::cast_ray`) |
 | ジョイント | ボール、ヒンジ、固定、スライダー、ばね、D6、コーンツイストと、プーリー、ギア、溶接、ラックアンドピニオン、マウス 破断とPD モーター |
-| 柔軟体 | XPBD のロープと布 (自己衝突あり)、位置ベース流体、FEM-XPBD 変形体、切断、壁に挟まれて伸びる面積一定の link の鎖 |
+| 柔軟体 | XPBD のロープと布 (自己衝突あり)、位置ベース流体、FEM-XPBD 変形体、切断、壁に挟まれて伸びる面積一定の link の鎖、world の中で進む柔らかい箱 (共回転の弾性体を直接解き、地面との摩擦がある) |
 | ゲーム用途 | キャラクターコントローラー、車両 (簡易モデルと、タイヤ・ブレーキ・ABS・路面・天候を持つ輪ごとの車両運動モデル)、ラグドール、IK 連携、クライアント側予測、決定論的乱数 (正規分布を含む)、接触イベント、模擬センサー (lidar / 接触 / IMU) |
 | 固体力学 | P1 / P2 / P3 四面体の線形弾性 FEM、共回転による大回転、J2 塑性、超弾性、熱-構造連成、適応細分化、梁、座屈、疲労、複合材 |
 | 流体と場 | 複数の圧力ソルバーを持つ MAC 格子 CFD、RANS / LES 乱流モデル、VOF とレベルセット、SPH、圧縮性流れ、伝熱、材料分布つき Maxwell FDTD、world の中で進むガラスと金属の中の平らな波の場 |
@@ -291,9 +291,9 @@ golden ハッシュは変化を検出するだけなので、これらとは別�
 | Unity (C#) | [`bindings/AlicePhysics.cs`](bindings/AlicePhysics.cs) | C ABI への P/Invoke |
 | Unreal Engine 5 | [`unreal-plugin/`](unreal-plugin/README.md) | C ABI の一部を包む Blueprint コンポーネント |
 | Python | `src/python.rs` | `--features python` (maturin、下の手順) `PhysicsWorld` (body・衝突半径と形状・静的コライダー・ジョイント) と `DeterministicSimulation` クラス、NumPy の一括 API |
-| WebAssembly | [`web/`](web/) | `--features wasm` `WasmPhysicsWorld` (body・衝突半径と形状・静的コライダー・ジョイント・風域と水域・ロープ・布・水の塊・高さの格子の上を流れる雨水の膜・その縁から落ちるしぶき・煙の箱・車・平らな波の場) と Three.js ビューア (下の手順でビルド) |
+| WebAssembly | [`web/`](web/) | `--features wasm` `WasmPhysicsWorld` (body・衝突半径と形状・静的コライダー・ジョイント・風域と水域・ロープ・布・水の塊・高さの格子の上を流れる雨水の膜・その縁から落ちるしぶき・煙の箱・車・平らな波の場・柔らかい箱) と Three.js ビューア (下の手順でビルド) |
 
-バインディングが覆うのはシーンを組んで進めるのに要る範囲 (body・その向きと角速度・衝突半径と形状・静的コライダー・ジョイント・撃力・風域・水域・体に結んだロープ・WebAssembly では布・水の塊・水の膜としぶき・煙の箱・車・平らな波の場・挙げた物体どうしの引力も・状態の直列化) で、全モジュールではない 上の表の standalone のモジュールは Rust からのみ使える 状態の形は 2 つを出す: body の運動だけ (`serializeState` / `serialize_state` / `alice_physics_state_serialize`、rollback 用) と world 全体 (`snapshotWorld` / `restoreWorld`、`snapshot_world` / `restore_world`、`alice_physics_world_snapshot` / `alice_physics_world_restore`: ジョイント・拘束・静的コライダー・材質も含み、build の semantics と law の識別子を持つ 拒否した blob は `WorldSnapshotError` の種類で名指し、world は変えない) `stateDigest` (32 byte、32 byte の固定の domain (`alice-physics/state-digest/v1` の SHA-256) の後に world 全体の snapshot を続けた SHA-256) と `lawId` (この build の semantics での world の規則) で、リプレイや共有した解答を結果で確かめられる body・ジョイント・コライダーを足した順は状態の一部 C ABI と各利用側の対応は CI が `scripts/integration_levels.py` で検査する C ヘッダ・`bindings/AlicePhysics.h`・Unity のバインディングは公開関数をすべて宣言し、Unreal Engine のコンポーネントはその一部を包む 包まない関数とその理由は [`docs/integration-levels.md`](docs/integration-levels.md) (英語) にある
+バインディングが覆うのはシーンを組んで進めるのに要る範囲 (body・その向きと角速度・衝突半径と形状・静的コライダー・ジョイント・撃力・風域・水域・体に結んだロープ・WebAssembly では布・水の塊・水の膜としぶき・煙の箱・車・平らな波の場・柔らかい箱・挙げた物体どうしの引力も・状態の直列化) で、全モジュールではない 上の表の standalone のモジュールは Rust からのみ使える 状態の形は 2 つを出す: body の運動だけ (`serializeState` / `serialize_state` / `alice_physics_state_serialize`、rollback 用) と world 全体 (`snapshotWorld` / `restoreWorld`、`snapshot_world` / `restore_world`、`alice_physics_world_snapshot` / `alice_physics_world_restore`: ジョイント・拘束・静的コライダー・材質も含み、build の semantics と law の識別子を持つ 拒否した blob は `WorldSnapshotError` の種類で名指し、world は変えない) `stateDigest` (32 byte、32 byte の固定の domain (`alice-physics/state-digest/v1` の SHA-256) の後に world 全体の snapshot を続けた SHA-256) と `lawId` (この build の semantics での world の規則) で、リプレイや共有した解答を結果で確かめられる body・ジョイント・コライダーを足した順は状態の一部 C ABI と各利用側の対応は CI が `scripts/integration_levels.py` で検査する C ヘッダ・`bindings/AlicePhysics.h`・Unity のバインディングは公開関数をすべて宣言し、Unreal Engine のコンポーネントはその一部を包む 包まない関数とその理由は [`docs/integration-levels.md`](docs/integration-levels.md) (英語) にある
 
 <!-- binding-build-commands: scripts/binding_build_commands.py が実行する -->
 ```sh

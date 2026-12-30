@@ -204,6 +204,14 @@ impl Scene {
         places.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min)
     }
 
+    /// The fastest vertex up or down, and the speed of the centre of mass along the ground.
+    fn creep(&mut self) -> (f64, f64) {
+        let up = |m: f64, v: &V| v[1].abs().max(m);
+        let up = self.velocities().iter().fold(0.0, up);
+        let drift = self.drift();
+        (up, drift[0].hypot(drift[2]))
+    }
+
     fn fastest(&mut self) -> f64 {
         let velocities = self.velocities();
         velocities.iter().flatten().fold(0.0, |m, v| v.abs().max(m))
@@ -343,7 +351,11 @@ fn a_column_is_shortened_by_its_weight() {
     };
     let mut s = Scene::new(&config, DOWN);
     s.steps(400);
-    assert!(s.fastest() < 1e-9, "{}", s.fastest());
+    // without friction it keeps the 4.6·10⁻⁸ rad/s about the vertical that the first ten steps
+    // give it (the rotations are frozen over a step), so its vertices do not all stop; it neither
+    // sinks nor slides
+    let (up, along) = s.creep();
+    assert!(up < 1e-9 && along < 1e-9, "{up} {along}");
     let places = s.places();
     let length = |x: usize, z: usize| {
         let at = |y: usize| {
@@ -363,6 +375,26 @@ fn a_column_is_shortened_by_its_weight() {
     let push: f64 = s.with(|b| b.pushes().map(|p| f(p.y)).sum());
     let weight = 1000.0 * 6.0 * 0.05_f64.powi(3) * G;
     assert!((push / weight - 1.0).abs() < 1e-9, "{push} {weight}");
+}
+
+/// The rest that the landing and the column ask for is not blind: a creep of 10⁻⁷ m/s of the
+/// whole block or of one vertex is over it.
+#[test]
+fn a_planted_creep_is_not_taken_for_rest() {
+    let creep = |of: fn(usize) -> V| {
+        let mut s = Scene::new(&block([1, 2, 1]), DOWN);
+        s.steps(400);
+        let (up, along) = s.creep();
+        assert!(s.fastest() < 1e-9 && up < 1e-9 && along < 1e-9);
+        s.put(|p, n| (p, of(n)));
+        let (up, along) = s.creep();
+        (s.fastest() >= 1e-9, up >= 1e-9, along >= 1e-9)
+    };
+    assert_eq!(creep(|_| [1e-7, 0.0, 0.0]), (true, false, true));
+    assert_eq!(creep(|_| [0.0, 0.0, -1e-7]), (true, false, true));
+    assert_eq!(creep(|_| [0.0, -1e-7, 0.0]), (true, true, false));
+    let one = |n| [0.0, if n == 5 { -1e-7 } else { 0.0 }, 0.0];
+    assert_eq!(creep(one), (true, true, false));
 }
 
 /// oracle: a free bar without cross contraction is a chain of planes; its lowest mode has
@@ -475,7 +507,10 @@ fn without_friction_a_block_slides_on() {
 }
 
 /// oracle: a separate program in `f64` (dense matrices, singular values for the rotations, its own
-/// contact loop) with the same start: places after 5, 20, 60 and 240 steps.
+/// contact loop) with the same start: places after 5, 20, 60 and 240 steps. The figures hold for
+/// 30 sweeps in the order in which the vertices are numbered here: at step 20 that is 0.6·10⁻⁶ m
+/// from the answer of finished sweeps, and sweeps in the order x, y, z move the middle by
+/// 0.8·10⁻⁶ m.
 #[test]
 fn a_tilted_landing_follows_the_dense_program() {
     let config = SoftBlockConfig {
@@ -493,66 +528,58 @@ fn a_tilted_landing_follows_the_dense_program() {
         (
             5,
             [
-                0.02340408714396313,
-                0.042074090527501405,
-                -0.02058810342487884,
+                0.02340408714396392,
+                0.04207409052750295,
+                -0.02058810342487896,
             ],
-            [
-                0.0059862519488489575,
-                -8.59772322781005e-15,
-                -0.05959770335627922,
-            ],
-            [
-                0.04083472792007041,
-                0.0845587912844493,
-                0.018617855826798226,
-            ],
+            [0.005986251948849492, 0.0, -0.05959770335628016],
+            [0.04083472792007172, 0.0845587912844491, 0.01861785582679932],
         ),
         (
             20,
             [
-                0.03371711006300464,
-                0.039542702225885684,
-                -0.030370116150286577,
+                0.033717756332259124,
+                0.039542736663301825,
+                -0.030370569860418285,
             ],
             [
-                0.012362509451219951,
-                -2.6754244169483604e-08,
-                -0.0695654787435961,
+                0.012361975576415628,
+                2.9376618733076287e-08,
+                -0.0695651414000743,
             ],
             [
-                0.05515507300181528,
-                0.07922770554342606,
-                0.00882693901965687,
+                0.05515652253404842,
+                0.07922770785464472,
+                0.008826071410223698,
             ],
         ),
         (
             60,
             [
-                0.034191932526022394,
-                0.039514305011261304,
-                -0.030434295479193543,
+                0.03419228353297642,
+                0.03951433615769337,
+                -0.03043482327981579,
             ],
+            [0.012322882810082522, 0.0, -0.0695852167904797],
             [
-                0.012323561082395795,
-                -8.884386282215218e-14,
-                -0.06958529936778737,
-            ],
-            [
-                0.056134347935185645,
-                0.0790569920470065,
-                0.008698624099445641,
+                0.05613529443460124,
+                0.07905702452355905,
+                0.008697776414757765,
             ],
         ),
         (
             240,
             [
-                0.03419193248344609,
-                0.03951430501195281,
-                -0.03043429547311402,
+                0.034192283480313855,
+                0.03951433615862946,
+                -0.030434823269424673,
             ],
-            [0.01232356108229843, 0.0, -0.06958529936788878],
-            [0.05613434784211148, 0.07905699205779487, 0.0086986241154842],
+            [0.012322882810209016, 0.0, -0.06958521679065126],
+            [
+                0.05613529431972292,
+                0.07905702453560307,
+                0.008697776439937277,
+            ],
         ),
     ];
     let mut taken = 0;
@@ -566,7 +593,7 @@ fn a_tilted_landing_follows_the_dense_program() {
         }
     }
     // it lies still and the ground carries it
-    assert!(s.fastest() < 1e-9);
+    assert!(s.fastest() < 1e-9, "{}", s.fastest());
     let push: f64 = s.with(|b| b.pushes().map(|p| f(p.y)).sum());
     assert!((push - 2.009088).abs() < 1e-9, "{push}");
 }
@@ -582,9 +609,9 @@ fn a_spinning_block_loses_as_much_spin_as_the_dense_program() {
     s.steps(60);
     let end = s.spin().map(|l| l / start[2]);
     let due = [
-        -0.08698704995044644,
-        -0.08969332676896777,
-        0.9984600917404132,
+        -0.08698705000292417,
+        -0.08969332675466127,
+        0.9984600917682622,
     ];
     for c in 0..3 {
         assert!((end[c] - due[c]).abs() < 1e-9, "{end:?}");
@@ -616,7 +643,7 @@ fn a_poke_adds_its_momentum_and_half_of_its_spin_goes() {
     s.steps(60);
     let end = s.spin();
     let kept = (dot(end, end) / dot(start, start)).sqrt();
-    assert!((kept - 0.48153776299570317).abs() < 1e-9, "{kept}");
+    assert!((kept - 0.4815377629968812).abs() < 1e-9, "{kept}");
     let off = less(s.drift(), drift);
     assert!(dot(off, off).sqrt() < 1e-12, "{off:?}");
 }
@@ -715,7 +742,7 @@ fn the_depth_of_a_landing_is_what_the_doc_says() {
             assert!(depth < 0.05, "{cubes:?} at {speed}: {depth}");
         }
     }
-    for (cubes, most) in [([2, 2, 2], [0.05, 1.0]), ([4, 2, 2], [0.1, 1.6])] {
+    for (cubes, most) in [([2, 2, 2], [0.05, 0.75]), ([4, 2, 2], [0.1, 1.6])] {
         for (speed, most) in [3.0, 8.0].into_iter().zip(most) {
             let depth = deepest(cubes, speed);
             println!("DEPTH|{cubes:?}|{speed}|{depth:.4}");
@@ -903,7 +930,7 @@ fn a_block_ends_on_the_pinned_digest() {
         h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     println!("payload digest {h:#018x}");
-    assert_eq!(h, 0x0000_0000_0000_0000, "{h:#018x}");
+    assert_eq!(h, 0xb1ad_eec2_0d0d_6565, "{h:#018x}");
 }
 
 #[test]

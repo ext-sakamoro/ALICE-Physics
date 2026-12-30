@@ -41,7 +41,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let up = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(4), Fix128::ZERO);
             world
                 .with_participant_mut::<SoftBlockParticipant, _>(index, |b| {
-                    let corner = b.places().next().unwrap_or(Vec3Fix::ZERO);
+                    let corner = b.vertex([0, 0, 0]).and_then(|n| b.places().nth(n));
+                    let corner = corner.unwrap_or(Vec3Fix::ZERO);
                     b.poke(corner, ratio(3, 50), up)
                 })
                 .map_err(|e| format!("block: {e:?}"))?

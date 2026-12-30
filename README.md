@@ -225,7 +225,7 @@ Every public module, grouped by area and with a one-line summary, is listed in [
 | Rigid bodies | XPBD solver with an optional temporal Gauss-Seidel backend, sleeping and islands, CCD, rollback-ready state serialization |
 | Collision | GJK / EPA, linear BVH or persistent dynamic AABB tree broad-phase, box, sphere, capsule, cylinder, cone, ellipsoid, torus, wedge, convex hull, compound, triangle mesh, height field, SDF colliders; world ray queries against those shapes (`PhysicsWorld::cast_ray`) |
 | Joints | ball, hinge, fixed, slider, spring, D6, cone-twist, plus pulley, gear, weld, rack-and-pinion and mouse joints; breakable joints and PD motors |
-| Soft bodies | XPBD rope and cloth (with self-collision), position-based fluids, FEM-XPBD deformables, cutting, a thick chain of links of fixed area squeezed between walls |
+| Soft bodies | XPBD rope and cloth (with self-collision), position-based fluids, FEM-XPBD deformables, cutting, a thick chain of links of fixed area squeezed between walls, and soft blocks (co-rotated elasticity solved directly, with friction on the ground) that run inside the world |
 | Gameplay | character controller, vehicles (a simple model and a per-wheel dynamics model with tyres, brakes, ABS, road surfaces and weather), ragdolls, IK bridge, client-side prediction, deterministic RNG with Gaussian draws, contact events, simulated lidar / contact / IMU sensors |
 | Solid mechanics | linear-elastic FEM on P1 / P2 / P3 tetrahedra, corotational large rotation, J2 plasticity, hyperelasticity, thermo-mechanical coupling, adaptive refinement, beams, buckling, fatigue, composites |
 | Fluids and fields | MAC-grid CFD with several pressure solvers, RANS / LES turbulence closures, VOF and level set, SPH, compressible flow, heat transfer, Maxwell FDTD with per-cell materials, and flat fields of waves in glass and metal that run inside the world |
@@ -385,10 +385,10 @@ predictions. [`docs/MODULES.md`](docs/MODULES.md) marks them.
 | Unity (C#) | [`bindings/AlicePhysics.cs`](bindings/AlicePhysics.cs) | P/Invoke over the C ABI |
 | Unreal Engine 5 | [`unreal-plugin/`](unreal-plugin/README.md) | Blueprint component over part of the C ABI |
 | Python | `src/python.rs` | `--features python` (maturin, commands below); `PhysicsWorld` (bodies, collision radius and shapes, static colliders, joints) and `DeterministicSimulation` classes, NumPy batch APIs |
-| WebAssembly | [`web/`](web/) | `--features wasm`; `WasmPhysicsWorld` (bodies, collision radius and shapes, static colliders, joints, wind and buoyancy zones, ropes, cloth, blocks of water, films of rain water over a bed of heights and the spray off their edges, boxes of smoke, cars, flat fields of waves) and a Three.js viewer (built with the commands below) |
+| WebAssembly | [`web/`](web/) | `--features wasm`; `WasmPhysicsWorld` (bodies, collision radius and shapes, static colliders, joints, wind and buoyancy zones, ropes, cloth, blocks of water, films of rain water over a bed of heights and the spray off their edges, boxes of smoke, cars, flat fields of waves, soft blocks) and a Three.js viewer (built with the commands below) |
 
 The bindings cover what you need to build and step a scene (bodies, their orientation and angular
-velocity, collision radius and shapes, static colliders, joints, impulses, wind and buoyancy zones, ropes tied to bodies, in WebAssembly also cloth, blocks of water, water films and their spray, boxes of smoke, cars, flat fields of waves and the mutual attraction of listed bodies, state serialization), not every module: the standalone modules
+velocity, collision radius and shapes, static colliders, joints, impulses, wind and buoyancy zones, ropes tied to bodies, in WebAssembly also cloth, blocks of water, water films and their spray, boxes of smoke, cars, flat fields of waves, soft blocks and the mutual attraction of listed bodies, state serialization), not every module: the standalone modules
 in the table above are Rust only. Two state forms are bound: body motion only
 (`serializeState` / `serialize_state` / `alice_physics_state_serialize`, for rollback) and the
 whole world (`snapshotWorld` / `restoreWorld`, `snapshot_world` / `restore_world`,

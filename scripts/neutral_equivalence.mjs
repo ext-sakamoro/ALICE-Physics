@@ -221,6 +221,22 @@ function wave(a) {
   return out;
 }
 
+// a soft block that lands beside the origin and is poked: its vertices and its skin
+function soft(a) {
+  const w = a.world();
+  const out = {};
+  const i = id(a.call(w, "addSoftBlock", 2, 1, 1, 0.05, 0.1, 0.02, 0, 3e4, 0.3, 500, 0.005, 0.5), "addSoftBlock");
+  for (let n = 0; n < 20; n++) a.call(w, "step", 1 / 60);
+  out.poked = val(a.call(w, "pokeSoftBlock", i, 0.1, 0.05, 0, 0.04, 1, 2, -1), "pokeSoftBlock");
+  for (let n = 0; n < 20; n++) a.call(w, "step", 1 / 60);
+  for (const [n, kind] of [["softBlockPositions", Float64Array], ["softBlockSurface", Uint32Array]]) {
+    out[n] = a.call(w, n, i);
+    if (!(out[n] instanceof kind) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -400,7 +416,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

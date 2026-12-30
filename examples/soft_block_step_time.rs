@@ -1,6 +1,9 @@
 //! What a step of [`SoftBlockParticipant`] costs inside a world, by the shape of the block and by
 //! how many of its vertices touch the ground.
 //!
+//! The blocks of two cubes and more stand on a small end: a touching vertex costs the more the
+//! earlier it is numbered, and the numbers begin there.
+//!
 //! One line a scene: the median and the 95th percentile over the frames, in microseconds a step,
 //! with the vertices, the elements, the numbers in a row of the matrix and the touching vertices,
 //! which are counted after each step. The weights of the shared budget (`addSoftBlock`) come from
@@ -50,10 +53,11 @@ fn main() {
         [3, 3, 1],
         [4, 3, 1],
         [2, 2, 2],
-        [3, 2, 2],
-        [4, 2, 2],
-        [5, 2, 2],
+        [2, 3, 2],
+        [2, 4, 2],
+        [2, 5, 2],
         [3, 3, 2],
+        [2, 3, 3],
     ] {
         for grounded in [false, true] {
             let config = SoftBlockConfig {

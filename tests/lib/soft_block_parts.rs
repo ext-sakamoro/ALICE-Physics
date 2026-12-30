@@ -29,29 +29,40 @@ impl Numbers {
 }
 
 /// oracle: Gauss's elimination with row exchanges on the full matrix, in `f64`.
-fn dense(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
-    let n = b.len();
+fn dense(a: Vec<Vec<f64>>, b: Vec<f64>) -> Vec<f64> {
+    let mut rows: Vec<Vec<f64>> = a
+        .into_iter()
+        .zip(b)
+        .map(|(mut row, b)| {
+            row.push(b);
+            row
+        })
+        .collect();
+    let n = rows.len();
+    let mut done: Vec<Vec<f64>> = Vec::new();
     for i in 0..n {
-        let best = (i..n)
-            .max_by(|&p, &q| a[p][i].abs().total_cmp(&a[q][i].abs()))
+        let best = (0..rows.len())
+            .max_by(|&p, &q| rows[p][i].abs().total_cmp(&rows[q][i].abs()))
             .expect("a row");
-        a.swap(i, best);
-        b.swap(i, best);
-        for r in i + 1..n {
-            let share = a[r][i] / a[i][i];
-            for c in i..n {
-                a[r][c] -= share * a[i][c];
+        let first = rows.swap_remove(best);
+        for row in &mut rows {
+            let share = row[i] / first[i];
+            for (r, f) in row.iter_mut().zip(&first) {
+                *r -= share * f;
             }
-            b[r] -= share * b[i];
         }
+        done.push(first);
     }
-    for i in (0..n).rev() {
-        for c in i + 1..n {
-            b[i] -= a[i][c] * b[c];
-        }
-        b[i] /= a[i][i];
+    let mut x: Vec<f64> = vec![0.0; n];
+    for (i, row) in done.iter().enumerate().rev() {
+        let known: f64 = row[i + 1..n]
+            .iter()
+            .zip(&x[i + 1..])
+            .map(|(r, x)| r * x)
+            .sum();
+        x[i] = (row[n] - known) / row[i];
     }
-    b
+    x
 }
 
 #[test]
@@ -60,8 +71,8 @@ fn the_factors_solve_what_a_dense_elimination_solves() {
     for (n, band) in [(1, 2), (9, 3), (24, 11), (30, 40)] {
         let mut matrix = Band::new(n, band);
         let mut full = vec![vec![0.0; n]; n];
-        for i in 0..n {
-            for j in i.saturating_sub(band)..i {
+        for (i, j) in (0..n).flat_map(|i| (0..i).map(move |j| (i, j))) {
+            if i - j <= band {
                 let v = numbers.next();
                 matrix.add(i, j, ratio(v, 25));
                 full[i][j] = v as f64 / 25.0;
@@ -155,9 +166,9 @@ fn horns_matrix_measures_the_overlap() {
             let unit = q.map(|v| ratio(v, 10));
             let mut sum = Fix128::ZERO;
             for i in 0..4 {
-                for j in 0..4 {
-                    assert_eq!(n[i][j], n[j][i]);
-                    sum = sum + unit[i] * n[i][j] * unit[j];
+                for (j, &entry) in n[i].iter().enumerate() {
+                    assert_eq!(entry, n[j][i]);
+                    sum = sum + unit[i] * entry * unit[j];
                 }
             }
             let off = sum - overlap(&turned(q), &f);
@@ -302,4 +313,24 @@ fn the_layout_counts_what_the_step_works_on() {
         numbers.dedup();
         assert_eq!(numbers.len(), vertices);
     }
+}
+
+/// The first vertices are the dearest to touch; the counts of one cube are written out here.
+#[test]
+fn the_most_work_is_counted_from_the_first_vertices() {
+    // 24 rows, a band of 23, all eight vertices: 6 elements; 23² (72 − 46) / 6 products of the
+    // factorisation; 3 (24 + 21 + … + 3) rows of 23 for the columns; pushes 24² · 30
+    let columns: u64 = (1..=8).map(|k| 3 * 3 * k * 23).sum();
+    let pairs: u64 = (0..8).map(|v| 3 * (24 - 3 * v) * (3 * v + 2)).sum();
+    let due = [6, 529 * 26 / 6, columns, pairs, 576 * 30];
+    assert_eq!(Layout::of([1, 1, 1]).most_work(), due);
+    // nothing about it depends on which way the block lies
+    let work = |cubes| Layout::of(cubes).most_work();
+    assert_eq!(work([4, 2, 3]), work([2, 3, 4]));
+    // counted without wrapping, past 32 bits
+    let largest = work([16, 16, 16]);
+    assert!(
+        largest[2] > 1 << 32 && largest.iter().all(|&n| n < 1 << 48),
+        "{largest:?}"
+    );
 }

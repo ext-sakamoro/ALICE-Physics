@@ -30,7 +30,9 @@
 //!   band and the largest entry, for `L` divided by the pivot and not multiplied by a cut
 //!   reciprocal).
 //! - **近似 (approximations)**: constant strain in an element; small strain in the turned frame.
-//!   After the fixed sweeps a touching vertex can stay a little below the ground. A block that is
+//!   After the fixed sweeps a touching vertex can stay a little below the ground, and the answer
+//!   depends on the order in which they take the vertices: in the tilted landing of the tests, at
+//!   step 20, by 0.8·10⁻⁶ m at the middle and up to 1.7·10⁻⁶ m at a vertex. A block that is
 //!   more than one cube thick everywhere has at most as many touching vertices in a step as its
 //!   largest face, the deepest first; a soft one that lands fast goes deeper for a few steps. All
 //!   tetrahedra lean the same way, so a block dropped flat drifts a little to the side. A block
@@ -234,6 +236,31 @@ impl Layout {
 
     pub(crate) fn vertices(&self) -> usize {
         self.sides[0] * self.sides[1] * self.sides[2]
+    }
+
+    /// What a step counts at the most: elements; products of the factorisation, of the columns
+    /// of the touching vertices, of what a push at one moves at another; and of the sweeps. A
+    /// column costs the more the earlier its vertex is numbered, so the first ones are taken to
+    /// touch, as when a block stands on its smallest end.
+    pub(crate) fn most_work(&self) -> [u64; 5] {
+        let rows = 3 * self.vertices();
+        let band = self.band.min(rows);
+        let elements = 6 * self.sides.iter().map(|n| n - 1).product::<usize>();
+        // the counts of the largest block leave 32 bits
+        let [rows, band, elements] = [rows, band, elements].map(|n| n as u64);
+        let most = self.most_touching as u64;
+        let (columns, pairs) = (0..most).fold((0, 0), |(columns, pairs), v| {
+            let below = 3 * (rows - 3 * v);
+            (columns + below * band, pairs + below * (3 * v + 2))
+        });
+        let pushes = 3 * most;
+        [
+            elements,
+            band * band * (3 * rows - 2 * band) / 6,
+            columns,
+            pairs,
+            SOFT_BLOCK_SWEEPS as u64 * pushes * pushes,
+        ]
     }
 
     /// The longest side outermost, so that the band is the narrowest.
@@ -847,10 +874,9 @@ fn nearest_rotation(f: &[Triple; 3]) -> [Triple; 3] {
                 for row in &mut n {
                     (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
                 }
-                for k in 0..4 {
-                    let (a, b) = (n[p][k], n[q][k]);
-                    (n[p][k], n[q][k]) = (c * a - s * b, s * a + c * b);
-                }
+                let (a, b) = (n[p], n[q]);
+                n[p] = core::array::from_fn(|k| c * a[k] - s * b[k]);
+                n[q] = core::array::from_fn(|k| s * a[k] + c * b[k]);
                 for row in &mut axes {
                     (row[p], row[q]) = (c * row[p] - s * row[q], s * row[p] + c * row[q]);
                 }

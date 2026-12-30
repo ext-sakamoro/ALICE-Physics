@@ -81,6 +81,7 @@ D	src/cubic_elastic_fem.rs
 D	src/damped_spring.rs
 D	src/damping_rayleigh.rs
 D	src/deformable.rs
+D	src/soft_block.rs
 D	src/dynamic_fem.rs
 D	src/fatigue.rs
 D	src/fillet_stress.rs

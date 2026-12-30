@@ -91,7 +91,9 @@
 //! ([`BoundaryConditions`] fixed at `new`); the tetrahedra are
 //! the caller's, and a mesh from [`crate::sdf_fem_mesh::generate_marching_tets`] carries that
 //! mesher's own errors (the chamfer of flat faces and the overfill at reflex edges, its MODEL's
-//! known defects) into the mass, the stiffness and the contact area here.
+//! known defects) into the mass, the stiffness and the contact area here. For a small block
+//! that lands with friction inside a world, at a cost that is known beforehand, see
+//! [`crate::soft_block`].
 //!
 //! **Validation.** `tests/analytic_dynamic_fem.rs` (a free body under a total force follows
 //! the closed-form parabola, a single degree of freedom tracks the closed-form step response,

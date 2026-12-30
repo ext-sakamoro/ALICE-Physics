@@ -133,6 +133,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `fluid_netcode` | fluid state for netcode with delta compression | std | [`fluid_netcode_roundtrip`](../examples/fluid_netcode_roundtrip.rs) | standalone |
 | `fluid_participant` | PBF water as a world participant, coupled two ways to rigid bodies | std | [`fluid_resident_floating_box`](../examples/fluid_resident_floating_box.rs) | binding |
 | `deformable` | FEM-XPBD tetrahedral deformable bodies |  | [`deformable_cube_impact`](../examples/deformable_cube_impact.rs) | standalone |
+| `soft_block` | a block of foam or rubber as a world participant (`SOFT`): co-rotated linear elasticity on tetrahedra, one direct solve of the banded matrix a step, Coulomb friction on a flat ground |  | [`participant_soft_block`](../examples/participant_soft_block.rs), [`soft_block_step_time`](../examples/soft_block_step_time.rs) | binding |
 | `soft_body_cut` | cutting deformables and cloth along a plane |  | [`soft_body_cutting`](../examples/soft_body_cutting.rs) | standalone |
 | `particle` | particle emitters with lifetime and force fields |  | [`particle_emitter_forces`](../examples/particle_emitter_forces.rs) | standalone |
 | `pair_potential` | pair potentials: Lennard-Jones 12-6, Morse, Coulomb, screened Coulomb (Yukawa), cutoff with energy / force shift, Lorentz–Berthelot mixing |  | [`lj_dimer`](../examples/lj_dimer.rs) | standalone |
