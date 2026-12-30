@@ -43,6 +43,8 @@ TEST_BINARIES = (
     "determinism_static_plane",
     # spheres on an SDF collider (contacts through the field, in a release build)
     "determinism_sdf_collider",
+    # the gas solver of euler_fv: every solver, reconstruction, integrator and pair of ends
+    "determinism_euler_fv_bits",
 )
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 RESULT_RE = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed", re.M)
