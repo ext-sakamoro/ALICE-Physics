@@ -8,7 +8,8 @@
 //! the speed that lets the free step end at rest: either where it is now, or back at the
 //! place it is held at. That is what a holding force would do. A second ball of a quarter,
 //! the same, twice or eight times the mass is laid on top without a gap or falls 5 mm.
-//! Two seconds; the last one is counted.
+//! Two seconds; the last one is counted. Nothing falls asleep here: a ball left to sink at
+//! less than 0.01 m/s would be stopped after a second by the sleep rule, without a push.
 //!
 //! # Expectation
 //!
@@ -24,6 +25,7 @@
 
 use alice_physics_core::material::PhysicsMaterial;
 use alice_physics_core::math::{Fix128, Vec3Fix};
+use alice_physics_core::sleeping::SleepConfig;
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverConfig};
 
 const G: f64 = 9.81;
@@ -73,6 +75,10 @@ fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool) -> Row {
         substeps: 1,
         ..SolverConfig::default()
     });
+    w.set_sleep_config(SleepConfig {
+        time_to_sleep: Fix128::from_int(1000),
+        ..SleepConfig::default()
+    });
     let m = w
         .material_table
         .register(PhysicsMaterial::new(0, fx(0.3), Fix128::ZERO));
@@ -117,7 +123,7 @@ fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool) -> Row {
         let on_held = -HELD_KG * (w.bodies[held].velocity.y - still).to_f64();
         assert!(
             (on_upper - on_held).abs() < 1e-9,
-            "action {on_upper:e} and reaction {on_held:e} differ"
+            "action {on_upper:e} and reaction {on_held:e} differ in substep {k} of {substeps} a step"
         );
         let kick = on_held / weight;
         r.first_most = r.first_most.max(kick);

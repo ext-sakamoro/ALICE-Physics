@@ -458,7 +458,11 @@ fn a_planted_tenth_of_a_joule_is_seen() {
     }
     assert!(still.over <= still.tolerance);
     assert!(thrown.over > thrown.tolerance);
-    assert!(thrown.rise.1 == 300 && thrown.rise.0 > 0.09 && thrown.rise.0 < 0.1);
+    // The resting overlap still pushes the ball as it leaves, so the rise itself isn't 0.1 J.
+    // What no push, no drop and no set-back accounts for is the plant, all of it.
+    assert_eq!(thrown.rise.1, 300);
+    assert!(still.unbooked < 1e-9);
+    assert!((thrown.unbooked - 0.1).abs() < 1e-9);
 }
 
 /// The pair's figure can turn positive: 8 kg and 1 kg that no longer approach but still lie
