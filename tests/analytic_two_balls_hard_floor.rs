@@ -531,6 +531,9 @@ fn a_planted_tenth_of_a_joule_is_seen() {
     }
     assert!(still.over <= still.tolerance);
     assert!(thrown.over > thrown.tolerance);
+    // bar (a), through the run. The scene without the throw isn't asked here: a contact set
+    // apart by place lets it rise too, and that's what the test of all rows is red for
+    assert!(rises(thrown.rise.0, thrown.most_held, thrown.tolerance));
     // oracle: the rise by hand, from the masses 1 and 8 kg, g h and the plant alone.
     // At rest the overlap over h is what hands the weight over: o = 9 g h with the pair's
     // mass u = 8/9 kg. The ball leaves at v = sqrt(0.2 / 8), so the overlap still pushes
