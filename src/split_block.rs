@@ -726,7 +726,7 @@ impl SplitArms {
         aside: Fix128,
     ) -> (Fix128, Fix128, Fix128) {
         #[cfg(all(test, feature = "std"))]
-        tally::searched();
+        tally::searched(tip.is_some());
         let zero = Fix128::ZERO;
         let depth = self.block.config.notch_depth;
         let more = |lean, slit| self.steeper(down, tip, aside, lean, slit);

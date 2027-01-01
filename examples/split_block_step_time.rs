@@ -97,6 +97,8 @@ fn in_a_world(substeps: i64) {
         slowest: Vec::new(),
         rest: Vec::new(),
     };
+    // milliseconds, friction, throw and frame: whether a slow frame comes back in another run
+    let mut dearest = Vec::new();
     for friction in 0..5 {
         for throw in 0..15 {
             let config = block(ratio(200 + 15 * friction, 1000));
@@ -119,7 +121,7 @@ fn in_a_world(substeps: i64) {
                 .expect("within limits");
             world.add_participant_typed(resident).expect("register");
             let mut most = 0.0_f64;
-            for _ in 0..90 {
+            for frame in 0..90 {
                 let held = world
                     .with_participant_mut::<SplitBlockParticipant, _>(0, |b| {
                         b.ball().is_some_and(|b| b.at == SplitPlace::Held)
@@ -132,12 +134,16 @@ fn in_a_world(substeps: i64) {
                     times.rest.push(took);
                 } else {
                     most = most.max(took);
+                    dearest.push((took, friction, throw, frame));
                 }
             }
             times.slowest.push(most);
         }
     }
     times.show(&format!("{substeps} substeps, in a world"));
+    dearest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    dearest.truncate(3);
+    println!("  the dearest: ms, friction, throw, frame {dearest:.3?}");
 }
 
 /// A block that throws the ball up in every substep at 8 of them: of 2800 random ones in a separate

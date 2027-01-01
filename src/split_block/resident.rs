@@ -250,13 +250,15 @@ pub struct SplitBlockParticipant {
 /// Looks at where the ball touches that a frame of `substeps` is charged for, whatever the block and
 /// whatever others do to the ball: measured, plus headroom.
 ///
-/// The largest found was 694, 789, 921 and 1190 at 4, 5, 6 and 8 substeps, and 1018, 1431, 1701
-/// and 2210 at 7, 10, 12 and 16 in a shorter list, over drops, pushes, balls
-/// set down by hand, off the middle and sliding along, in the usual block and in random ones. That
-/// is no bound, and a rarer frame may take more. About a tenth is added.
+/// A separate program of the same step found at most 694, 789, 921 and 1190 contacts at 4, 5, 6 and
+/// 8 substeps, and 1018, 1431, 1701 and 2210 at 7, 10, 12 and 16 in a shorter list, over drops,
+/// pushes, balls set down by hand, off the middle and sliding along, in the usual block and in
+/// random ones. A contact whose crack goes on takes two looks here, and the most in one frame of a
+/// list was 1.153 times as many as there. That is no bound, and a rarer frame may take more. A
+/// tenth is added.
 #[must_use]
 pub const fn looks_paid(substeps: usize) -> usize {
-    substeps.saturating_mul(138).saturating_add(220)
+    substeps.saturating_mul(160).saturating_add(250)
 }
 
 fn far_away(place: [Fix128; 3]) -> bool {

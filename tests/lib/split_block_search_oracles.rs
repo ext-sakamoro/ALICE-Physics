@@ -6,6 +6,7 @@
 //! | the place of contact | a walk down the block's own edge to where it leans as the ball does, and 64 halvings |
 //! | friction that closes inside a way | the scene of a separate program, past the line that refuses it |
 //! | the end of a way that friction closes | made-up ways: before every closed place that was met |
+//! | whether friction closes and opens again | where the made-up way was closed and where the looks were |
 //! | a whole drop, a ball thrown up | the same step with every search halving alone and every place of the scan asked in full |
 //! | `close_in` by itself | roots written down here, a flat stretch of zeros, a far too steep end |
 //! | the looks it takes | never more than halving alone would: 64, 60 and 50 |
@@ -59,6 +60,8 @@ pub(super) mod tally {
         pub in_full: u32,
         /// Places of contact looked for, by either way of looking.
         pub searches: u32,
+        /// Those of them that asked for a crack in balance: a second look, where it goes on.
+        pub in_balance: u32,
     }
 
     std::thread_local! {
@@ -119,8 +122,11 @@ pub(super) mod tally {
         TALLY.with_borrow_mut(|t| t.halved_alone += 1);
     }
 
-    pub fn searched() {
-        TALLY.with_borrow_mut(|t| t.searches += 1);
+    pub fn searched(tip_kept: bool) {
+        TALLY.with_borrow_mut(|t| {
+            t.searches += 1;
+            t.in_balance += u32::from(!tip_kept);
+        });
     }
 
     pub fn way_up() {
@@ -803,14 +809,14 @@ fn a_way_up_ends_where_halving_and_the_whole_scan_find_it() {
 #[test]
 fn a_resident_tells_how_often_it_searched_in_full() {
     let config = SplitBlockConfig {
-        arm: ratio(14, 1000),
-        height: ratio(36, 100),
-        notch: ratio(132, 10_000),
-        notch_depth: ratio(6, 1000),
-        cut: ratio(11, 100),
+        arm: ratio(15, 1000),
+        height: ratio(1, 2),
+        notch: ratio(52, 10_000),
+        notch_depth: ratio(25, 1000),
         ..usual(ratio(1, 10))
     };
     let arms = with_ball(&config, ratio(185, 10_000)).expect("within limits");
+    assert!(arms.coarse_miss(ratio(1, 480)) < SplitArms::MAX_MISS);
     let place = Vec3Fix::new(
         Fix128::ZERO,
         ratio(1, 200) - arms.first_touch(),
@@ -867,6 +873,7 @@ fn a_resident_tells_how_often_it_searched_in_full() {
 fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
     let (g, zero) = (ratio(981, 100), Fix128::ZERO);
     let mut dice = Dice(20_270_104);
+    let mut red = Vec::new();
     for substeps in [4, 5, 6, 8] {
         let paid = looks_paid(usize::try_from(substeps).expect("a few"));
         let (mut blocks, mut frames, mut most, mut in_full) = (0, 0, 0, 0);
@@ -911,7 +918,7 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
             } else if kind == 4 {
                 ball.across = config.notch * ratio(dice.roll(-50, 50), 100);
             } else if kind == 5 {
-                ball.speed_along = ratio(dice.roll(1, 30), 10);
+                ball.speed_along = ratio(dice.roll(1, 10), 100);
             }
             blocks += 1;
             for frame in 0..40 {
@@ -937,11 +944,53 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
              ends searched in full, thrown, pushed, by hand, both, off the middle, along {of_kind:?}"
         );
         assert_eq!(frames, 2400);
-        assert!(of_kind.iter().all(|n| *n > 50), "{of_kind:?}");
-        assert!(
-            usize::try_from(most).expect("a count") <= paid,
-            "{most} looks, {paid} paid"
+        // all four are printed before any of them is judged
+        if of_kind.iter().any(|n| *n <= 50) {
+            red.push(format!(
+                "{substeps} substeps, a kind without looks: {of_kind:?}"
+            ));
+        }
+        if usize::try_from(most).expect("a count") > paid {
+            red.push(format!("{substeps} substeps: {most} looks, {paid} paid"));
+        }
+    }
+    assert!(red.is_empty(), "{red:#?}");
+}
+
+/// The looks of the frames that `examples/split_block_step_time.rs` times off the middle, the
+/// dearest of its drops, so that a time has its looks. Ball for ball the same.
+#[test]
+fn the_looks_of_the_frames_that_are_timed_off_the_middle() {
+    for substeps in [4, 5, 6, 8] {
+        let h = ratio(1, 60) / Fix128::from_int(substeps);
+        let (mut most, mut at, mut in_balance) = (0, (0, 0, 0), 0);
+        for friction in 0..5 {
+            let arms = with_ball(&usual(ratio(200 + 15 * friction, 1000)), ratio(185, 10_000))
+                .expect("the usual block");
+            let fall = SplitFall::new(&arms, ratio(981, 100), h).expect("a short substep");
+            for deep in 1..=5 {
+                let mut ball = fall.start(arms.first_touch() - ratio(deep, 100), ratio(185, 100));
+                ball.across = ratio(1432, 1_000_000);
+                for frame in 0..60 {
+                    let _ = tally::take();
+                    for _ in 0..substeps {
+                        let _ = fall.step(&mut ball, [Fix128::ZERO; 3]);
+                    }
+                    let took = tally::take();
+                    if took.searches > most {
+                        (most, at) = (took.searches, (friction, deep, frame));
+                        in_balance = took.in_balance;
+                    }
+                }
+            }
+        }
+        let paid = looks_paid(usize::try_from(substeps).expect("a few"));
+        println!(
+            "{substeps} substeps, timed off the middle: {most} looks at most, {in_balance} of them \
+             for a crack in balance, {paid} paid, friction, height, frame {at:?}"
         );
+        assert!(most > 100, "{most}");
+        assert!(usize::try_from(most).expect("a count") <= paid, "{most}");
     }
 }
 
@@ -1132,6 +1181,11 @@ fn a_ball_never_passes_a_second_place_where_friction_closes() {
 /// Ways made up of 20 mm: paid for up to a place, and closed on a stretch, half of them also from a
 /// later place on. Whatever closed place the search meets, it ends before it. A halving that begins
 /// at the far end again, as the search once did, has to be found wrong by the same rows.
+///
+/// oracle for the mark: the row itself says where it is closed, and the places asked are judged by
+/// it one by one. The mark is there just when one of them lies in the closed stretch and one behind
+/// it where it is open, never on a way that doesn't open again. A stretch that no look meets is
+/// counted, as no search by looks can name it.
 #[test]
 fn a_way_ends_before_every_closed_place_that_was_met() {
     let zero = Fix128::ZERO;
@@ -1140,6 +1194,9 @@ fn a_way_ends_before_every_closed_place_that_was_met() {
     let reach = ratio(3, 5).sqrt();
     let part = |n: i64| long * ratio(n, 1_000_000);
     let (mut rows, mut met_while_closing_in, mut of_old) = (0_u32, 0_u32, 0_u32);
+    // ways that open again, those marked, those of which no look met both parts, and those where no
+    // single look saw both
+    let (mut open_again, mut marked, mut unseen, mut by_many) = (0_u32, 0_u32, 0_u32, 0_u32);
     for n in 0..20_000 {
         let from = if n % 4 == 0 { 0 } else { dice.roll(0, 999_999) };
         let share = dice.roll(0, 1000);
@@ -1155,16 +1212,18 @@ fn a_way_ends_before_every_closed_place_that_was_met() {
         let scale = Fix128::from_int(dice.roll(1, 1000));
         let bent = |place: Fix128| (0..squares).fold(place * Fix128::from_int(50), |v, _| v * v);
         let closed = |place: Fix128| (from <= place && place <= to) || place >= again;
-        let way = |down: Fix128, barred| Way {
+        let way = |down: Fix128, barred, open| Way {
             down,
             tip: zero,
             energy: zero,
             rubbed: zero,
             barred,
+            open,
         };
         // the nearest closed place met so far
         let met: Cell<Option<Fix128>> = Cell::new(None);
         let looked = RefCell::new(Vec::new());
+        let places: RefCell<Vec<[Fix128; 4]>> = RefCell::new(Vec::new());
         let look = |place: Fix128| {
             let middle = place.half();
             let asked = [
@@ -1178,20 +1237,41 @@ fn a_way_ends_before_every_closed_place_that_was_met() {
                 met.set(Some(met.get().map_or(p, |q| q.min(p))));
             }
             looked.borrow_mut().push(first);
+            places.borrow_mut().push(asked);
+            let open = asked.into_iter().rev().find(|p| !closed(*p));
             let owes = if first.is_some() {
                 Fix128::from_int(1_000_000_000_000)
             } else {
                 scale * (bent(place) - bent(paid))
             };
-            (way(place, first), owes)
+            (way(place, first, open), owes)
         };
         let (next, owes) = look(long);
         if owes <= zero {
             continue;
         }
         rows += 1;
-        let start = way(zero, None);
-        let end = end_of_way([&start, &next], [-scale * bent(paid), owes], look).down;
+        let start = way(zero, None, None);
+        let (end, mark) = end_of_way([&start, &next], [-scale * bent(paid), owes], look);
+        let end = end.down;
+        let inside = |p: &Fix128| from <= *p && *p <= to;
+        let behind = |p: &Fix128| to < *p && *p < again;
+        let both = {
+            let asked = places.borrow();
+            let whole: Vec<Fix128> = asked.iter().flatten().copied().collect();
+            let single = asked
+                .iter()
+                .any(|four| four.iter().any(inside) && four.iter().any(behind));
+            let both = whole.iter().any(inside) && whole.iter().any(behind);
+            by_many += u32::from(both && !single);
+            both
+        };
+        let opens = to < again.min(long);
+        assert_eq!(mark, both, "row {n}");
+        assert!(opens || !mark, "row {n}: it never opens again");
+        open_again += u32::from(opens);
+        marked += u32::from(mark);
+        unseen += u32::from(opens && !mark);
         let before = |end: Fix128| met.get().is_none_or(|p| end < p || end.is_zero());
         assert!(before(end), "row {n}: {end:?} past {:?}", met.get());
         // and it doesn't stop short of what is paid for without a reason
@@ -1223,6 +1303,11 @@ fn a_way_ends_before_every_closed_place_that_was_met() {
         "rows {rows}, a closed place met only on the way {met_while_closing_in}, \
          of these a halving from the far end passes it in {of_old}"
     );
+    println!(
+        "ways that open again {open_again}, marked {marked}, {by_many} of them by more than one \
+         look, met by no look or only in part {unseen}"
+    );
+    assert!(marked > 5000 && by_many > 1000, "{marked} {by_many}");
     assert!(
         rows > 15_000 && met_while_closing_in > 1000,
         "{rows} {met_while_closing_in}"

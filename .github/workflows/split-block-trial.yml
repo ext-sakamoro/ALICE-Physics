@@ -53,7 +53,7 @@ jobs:
       - if: always()
         run: cargo fmt --all --check
       - if: always()
-        name: each of three planted faults turns its test red
+        name: each of four planted faults turns its test red, which is green without
         run: |
           cat > fault.py <<'PY'
           import re
@@ -75,10 +75,18 @@ jobs:
               (
                   "the coarse place taken without the full sum's correction",
                   FALL,
-                  "            if owes <= zero && (slope <= zero || -owes <= slope * FINE) {",
+                  "            if owes <= zero && (slope <= zero || -owes <= slope * fine) {",
                   "            if owes <= zero || slope > zero {",
                   LIB,
                   "a_way_up_ends_where_halving_and_the_whole_scan_find_it",
+              ),
+              (
+                  "the open place behind a closed one not looked for",
+                  FALL,
+                  "        open.set(open.get().max(way.open));\n",
+                  "",
+                  LIB,
+                  "a_way_ends_before_every_closed_place_that_was_met",
               ),
               (
                   "the count of the long search forgotten",
@@ -89,6 +97,20 @@ jobs:
                   "a_resident_tells_how_often_it_searched_in_full",
               ),
           ]
+          def cargo(which):
+              run = subprocess.run(
+                  ["cargo", "test", "--no-fail-fast", "--locked", "--profile", "ci-test", *which,
+                   "--", "--nocapture", "--test-threads=1"],
+                  capture_output=True, text=True, encoding="utf-8", check=False,
+              )
+              return run.stdout + run.stderr
+
+
+          for which in (["--test", "analytic_split_fall"], LIB):
+              said = cargo(which)
+              if not re.search(r"test result: ok\. [1-9]\d* passed; 0 failed", said):
+                  print(said[-4000:])
+                  sys.exit(f"{which}: not green without a fault, so a red one would say nothing")
           caught = 0
           for name, file, old, new, which, test in FAULTS:
               path = Path(file)
@@ -97,14 +119,9 @@ jobs:
                   sys.exit(f"{name}: the place is there {whole.count(old)} times")
               path.write_text(whole.replace(old, new), encoding="utf-8")
               try:
-                  run = subprocess.run(
-                      ["cargo", "test", "--no-fail-fast", "--locked", "--profile", "ci-test", *which,
-                       "--", "--nocapture", "--test-threads=1"],
-                      capture_output=True, text=True, encoding="utf-8", check=False,
-                  )
+                  said = cargo(which)
               finally:
                   path.write_text(whole, encoding="utf-8")
-              said = run.stdout + run.stderr
               red = re.search(rf"^    \S*{test}$", said, re.MULTILINE) is not None
               ran = re.search(r"test result: FAILED\. \d+ passed; \d+ failed", said)
               print(name, "|", ran.group(0) if ran else "no test ran", "| its own test red:", red, flush=True)
@@ -112,7 +129,7 @@ jobs:
                   print(said[-4000:])
               caught += bool(red and ran)
           print("faults", len(FAULTS), "caught", caught)
-          sys.exit(0 if caught == len(FAULTS) == 3 else 1)
+          sys.exit(0 if caught == len(FAULTS) == 4 else 1)
           PY
           python3 fault.py
           git diff --exit-code -- src
