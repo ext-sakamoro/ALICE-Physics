@@ -460,7 +460,7 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
         for i in 1..=60 {
             let down = first + (p.height - first) * f64::from(i) / 60.0;
             let Some(at) = arms.touch(fix(down), fix(p.cut)) else {
-                // the contact lies at most a radius below the centre
+                // no lean gives a balance, and the contact lies at most a radius below the centre
                 assert!(down + p.radius > p.height, "{p:?} {down}");
                 gone += 1;
                 continue;
@@ -479,6 +479,15 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
             assert!(left < 2.0 * p.arm, "{p:?} {down} {left}");
             let [_, w, _, c, _] = plain(&at);
             short += u32::from(c < p.arm);
+            // past the end the ball still rests on the arms only where they can hold it: the
+            // lean is that of two bent beams, 3 W / (2 C)
+            if left < 1e-12 {
+                let lean = at.lean.to_f64();
+                assert!(
+                    apart(lean * c, 1.5 * w) < 1e-9 * p.radius,
+                    "{p:?} {down} {at:?}"
+                );
+            }
             let held = 3.0 * p.bend() * w * w / c.powi(3);
             let split = p.toughness * p.width * left;
             assert!(apart(rest.split.to_f64(), split) < 1e-9 * split + 1e-12);
