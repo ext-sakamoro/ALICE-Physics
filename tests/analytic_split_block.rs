@@ -468,6 +468,59 @@ fn a_ball_jams_where_the_friction_cone_holds_it() {
 }
 
 #[test]
+fn a_hand_may_let_go_down_to_where_two_thicknesses_are_left() {
+    // by hand, the usual block: below the notch T⁴ (1 + T²) = (3 R / 4)² Γ B / (E I) gives
+    // T = 0.14740, an opening of 18.302 mm and C = 186.25 mm. The tip may come down to
+    // 280 mm, so the contact lies at 280 - 186.25 + 6.77 = 100.52 mm and the centre
+    // R T / sqrt(1 + T²) = 2.70 mm above it
+    let arms = USUAL.arms().expect("the usual block");
+    let line = arms.deepest_by_hand().to_f64();
+    assert!(apart(line, 0.097_825) < 1e-6, "{line}");
+
+    // oracle: the contact itself, found at a place and not by this line: a hair above it the
+    // crack leaves two thicknesses, a hair below it doesn't
+    let mut dice = Dice(53);
+    let hair = 1e-9;
+    let (mut on, mut longer) = ([0; 4], 0);
+    for p in (0..3000).map(|_| dice.block()) {
+        let Ok(arms) = p.arms() else { continue };
+        let first = arms.first_touch().to_f64();
+        let tip_at = |down: f64| {
+            arms.touch(fix(down), fix(p.cut))
+                .map_or(p.cut, |at| at.tip.to_f64())
+        };
+        let last = 2.0f64.mul_add(-p.arm, p.height);
+        let line = arms.deepest_by_hand().to_f64();
+        assert!(line > first, "{p:?} {line}");
+        assert!(tip_at(line - hair) < last, "{p:?} {line}");
+        assert!(tip_at(line + hair) > last, "{p:?} {line}");
+        let at = arms.touch(fix(line), fix(p.cut)).expect("touches");
+        let depth = at.depth.to_f64();
+        on[if depth < hair {
+            0
+        } else if depth < p.notch_depth - hair {
+            1
+        } else if depth < p.notch_depth + hair {
+            2
+        } else {
+            3
+        }] += 1;
+        // a cut that is already longer counts in place of balance, at any place
+        let down = fix(f64::midpoint(first, line));
+        assert!(arms.may_let_go(down, fix(p.cut)));
+        assert!(arms.may_let_go(down, fix(last - hair)));
+        assert!(!arms.may_let_go(down, fix(last + hair)));
+        assert!(!arms.may_let_go(fix(line + hair), fix(p.cut)));
+        longer += 1;
+    }
+    println!("compared: top edge, face, lower edge, below {on:?}, longer cuts {longer}");
+    assert!(
+        on.iter().all(|n| *n >= 10) && longer >= 500,
+        "{on:?} {longer}"
+    );
+}
+
+#[test]
 fn a_block_falls_apart_with_two_thicknesses_left() {
     let mut dice = Dice(47);
     let mut blocks = vec![USUAL];

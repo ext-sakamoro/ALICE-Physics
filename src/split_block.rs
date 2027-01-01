@@ -455,6 +455,83 @@ impl SplitArms {
         (depth.max(zero), open.max(zero), lean)
     }
 
+    /// The deepest place of the centre (m) at which a hand may let the ball go: there the crack
+    /// in balance leaves two thicknesses of the block. Always below the first touch, where the
+    /// arms aren't open yet. Friction isn't in it.
+    ///
+    /// It follows from the block and the ball alone, no contact is searched at a place. In
+    /// balance `C² = reach · W`, so the lean past that of the face is `3 W / (2 C)`, and
+    /// `W = u² · reach · 4 / 9` with `u` that lean. Every piece of the edge then has its own
+    /// form; on the notch's face depth and `C` both grow with `u`, and one halving between
+    /// known ends finds it.
+    #[must_use]
+    pub fn deepest_by_hand(&self) -> Fix128 {
+        let b = &self.block;
+        let c = &b.config;
+        let one = Fix128::ONE;
+        let zero = Fix128::ZERO;
+        let tip = c.height - c.arm * Fix128::from_int(LAST);
+        let upright = |lean: Fix128| one / (one + lean * lean).sqrt();
+        let open = |u: Fix128| u * u * b.reach * Fix128::from_ratio(4, 9);
+        // W is at most R, and so u at most this
+        let most = (self.radius * Fix128::from_ratio(9, 4) / b.reach).sqrt();
+        let halve = |low: Fix128, high: Fix128, more: &dyn Fn(Fix128) -> bool| {
+            let (mut low, mut high) = (low, high);
+            for _ in 0..ROUNDS {
+                let u = (low + high).half();
+                if more(u) {
+                    low = u;
+                } else {
+                    high = u;
+                }
+            }
+            (low + high).half()
+        };
+        // the centre above a contact on an edge, from R / sqrt(1 + T²) = `across`
+        let above = |across: Fix128| {
+            (self.radius * self.radius - across * across)
+                .max(zero)
+                .sqrt()
+        };
+
+        // below the notch: the same opening at every depth
+        let u = halve(zero, most, &|u| open(u) < self.radius * upright(u));
+        let arm = b.balance(open(u));
+        let depth = tip - arm + b.root;
+        if depth >= c.notch_depth {
+            depth - self.radius * u * upright(u)
+        } else {
+            let face = c.notch / c.notch_depth;
+            let gap = |u: Fix128| self.radius * upright(u + face) - open(u);
+            // the contact at the face's lower end
+            let end = halve(zero, most, &|u| gap(u) > zero);
+            let arm = tip - c.notch_depth + b.root;
+            if b.balance(open(end)) <= arm {
+                c.notch_depth - above(arm * arm / b.reach)
+            } else {
+                // and at its upper end
+                let top = halve(zero, end, &|u| gap(u) > c.notch);
+                if b.balance(open(top)) <= tip + b.root {
+                    let depth = |u: Fix128| c.notch_depth * (one - gap(u) / c.notch);
+                    let u = halve(top, end, &|u| depth(u) + b.balance(open(u)) - b.root < tip);
+                    let lean = u + face;
+                    depth(u) - self.radius * lean * upright(lean)
+                } else {
+                    let arm = tip + b.root;
+                    -above(arm * arm / b.reach + c.notch)
+                }
+            }
+        }
+    }
+
+    /// Whether a hand may let the ball go with the centre at `down` and the crack at `tip`:
+    /// the longer of the crack and its balance leaves two thicknesses.
+    #[must_use]
+    pub fn may_let_go(&self, down: Fix128, tip: Fix128) -> bool {
+        let c = &self.block.config;
+        tip + c.arm * Fix128::from_int(LAST) <= c.height && down <= self.deepest_by_hand()
+    }
+
     /// What the two arms hold by being bent (J).
     #[must_use]
     pub fn held(&self, at: &SplitTouch) -> Fix128 {
