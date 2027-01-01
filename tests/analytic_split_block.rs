@@ -26,6 +26,9 @@ fn fix(x: f64) -> Fix128 {
     Fix128::from_f64(x)
 }
 
+/// Writes one number into a plain set of values.
+type Change = fn(&mut Plain, f64);
+
 /// A block in plain numbers.
 #[derive(Clone, Copy, Debug)]
 struct Plain {
@@ -461,12 +464,12 @@ fn every_limit_lets_its_own_value_in_and_refuses_the_next() {
 #[test]
 fn what_two_numbers_rule_out_is_refused_by_name() {
     use SplitBlockError as E;
-    let with = |change: fn(&mut Plain, f64), x: f64| {
+    let with = |change: Change, x: f64| {
         let mut p = USUAL;
         change(&mut p, x);
         p.arms().map(|_| ())
     };
-    let sides = |change: fn(&mut Plain, f64), limit: f64, over: f64, why: E| {
+    let sides = |change: Change, limit: f64, over: f64, why: E| {
         assert_ne!(with(change, limit), Err(why), "{why:?} at {limit}");
         assert_eq!(with(change, limit * over), Err(why), "{why:?} past {limit}");
     };
@@ -475,7 +478,7 @@ fn what_two_numbers_rule_out_is_refused_by_name() {
     // no friction is a friction
     assert_eq!(with(|p, x| p.friction = x, 0.0), Ok(()));
     // no value of 0 for anything else
-    let zeros: [(fn(&mut Plain, f64), E); 9] = [
+    let zeros: [(Change, E); 9] = [
         (|p, x| p.arm = x, E::Arm),
         (|p, x| p.notch = x, E::Notch),
         (|p, x| p.notch_depth = x, E::Depth),

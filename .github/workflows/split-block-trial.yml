@@ -28,6 +28,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32-unknown-unknown
       - run: cargo check --locked --lib
       - if: always()
         run: cargo check --locked --lib --no-default-features
