@@ -250,12 +250,12 @@ pub struct SplitBlockParticipant {
 /// Looks at where the ball touches that a frame of `substeps` is charged for, whatever the block and
 /// whatever others do to the ball: measured, plus headroom.
 ///
-/// A separate program of the same step found at most 694, 789, 921 and 1190 contacts at 4, 5, 6 and
-/// 8 substeps, and 1018, 1431, 1701 and 2210 at 7, 10, 12 and 16 in a shorter list, over drops,
-/// pushes, balls set down by hand, off the middle and sliding along, in the usual block and in
-/// random ones. A contact whose crack goes on takes two looks here, and the most in one frame of a
-/// list was 1.153 times as many as there. That is no bound, and a rarer frame may take more. A
-/// tenth is added.
+/// Counted here, the dearest frame of the lists takes 729, 871, 1029 and 1305 looks at 4, 5, 6 and 8
+/// substeps, each time with the ball off the middle: over drops, pushes, balls set down by hand, off
+/// the middle and sliding along, in the usual block and in random ones. Paid are 17 to 22 % more. The
+/// lists are no bound, and a rarer frame may take more. A separate program of the same step asks 18 %
+/// more contacts in the drops of the usual block, and more of them for a crack in balance; why isn't
+/// known, and nothing here rests on its counts.
 #[must_use]
 pub const fn looks_paid(substeps: usize) -> usize {
     substeps.saturating_mul(160).saturating_add(250)

@@ -25,6 +25,11 @@ use crate::math::{Fix128, Vec3Fix};
 use crate::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 use core::cell::{Cell, RefCell};
 
+#[path = "split_block_timed_scenes.rs"]
+mod scenes;
+
+use scenes::{every_frame, Frame, Watch};
+
 /// What the searches of this thread took, by their most rounds.
 pub(super) mod tally {
     use std::cell::{Cell, RefCell};
@@ -957,40 +962,71 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
     assert!(red.is_empty(), "{red:#?}");
 }
 
-/// The looks of the frames that `examples/split_block_step_time.rs` times off the middle, the
-/// dearest of its drops, so that a time has its looks. Ball for ball the same.
+/// Every frame of the timing example, here with its looks: none takes more than are paid for. With
+/// `SPLIT_BLOCK_LOOKS` set each frame is printed, for its time to be put beside them.
 #[test]
-fn the_looks_of_the_frames_that_are_timed_off_the_middle() {
-    for substeps in [4, 5, 6, 8] {
-        let h = ratio(1, 60) / Fix128::from_int(substeps);
-        let (mut most, mut at, mut in_balance) = (0, (0, 0, 0), 0);
-        for friction in 0..5 {
-            let arms = with_ball(&usual(ratio(200 + 15 * friction, 1000)), ratio(185, 10_000))
-                .expect("the usual block");
-            let fall = SplitFall::new(&arms, ratio(981, 100), h).expect("a short substep");
-            for deep in 1..=5 {
-                let mut ball = fall.start(arms.first_touch() - ratio(deep, 100), ratio(185, 100));
-                ball.across = ratio(1432, 1_000_000);
-                for frame in 0..60 {
-                    let _ = tally::take();
-                    for _ in 0..substeps {
-                        let _ = fall.step(&mut ball, [Fix128::ZERO; 3]);
-                    }
-                    let took = tally::take();
-                    if took.searches > most {
-                        (most, at) = (took.searches, (friction, deep, frame));
-                        in_balance = took.in_balance;
-                    }
-                }
+fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
+    struct Count {
+        print: bool,
+        /// Group, substeps, frames, most looks and the frame that took them.
+        groups: Vec<(&'static str, i64, usize, u32, Option<Frame>)>,
+    }
+    impl Watch for Count {
+        fn step(&mut self, work: &mut dyn FnMut()) {
+            let _ = tally::take();
+            work();
+        }
+        fn after(&mut self, frame: Frame, state: u64) {
+            let took = tally::take();
+            if self.print {
+                let (friction, other) = frame.drop;
+                println!(
+                    "looks\t{}\t{}\t{friction}\t{other}\t{}\t{}\t{state:016x}\t{}\t{}",
+                    frame.group,
+                    frame.substeps,
+                    frame.frame,
+                    u8::from(frame.held),
+                    took.searches,
+                    took.in_full
+                );
+            }
+            if self.groups.last().map(|g| (g.0, g.1)) != Some((frame.group, frame.substeps)) {
+                self.groups.push((frame.group, frame.substeps, 0, 0, None));
+            }
+            let group = self.groups.last_mut().expect("just there");
+            group.2 += 1;
+            if took.searches > group.3 {
+                (group.3, group.4) = (took.searches, Some(frame));
             }
         }
+    }
+    let mut count = Count {
+        print: std::env::var_os("SPLIT_BLOCK_LOOKS").is_some(),
+        groups: Vec::new(),
+    };
+    if count.print {
+        // the test's name stands in this line already, and a row begins with its first word
+        println!();
+    }
+    every_frame(&mut count);
+    assert_eq!(
+        count.groups.len(),
+        36,
+        "nine groups at four counts of substeps"
+    );
+    for (group, substeps, frames, most, at) in count.groups {
         let paid = looks_paid(usize::try_from(substeps).expect("a few"));
         println!(
-            "{substeps} substeps, timed off the middle: {most} looks at most, {in_balance} of them \
-             for a crack in balance, {paid} paid, friction, height, frame {at:?}"
+            "paid\t{substeps}\t{paid}\t{group}: {most} looks at most over {frames} frames, {at:?}"
         );
-        assert!(most > 100, "{most}");
-        assert!(usize::try_from(most).expect("a count") <= paid, "{most}");
+        assert!(
+            frames >= 60 && most > 100,
+            "{group}: {frames} frames, {most}"
+        );
+        assert!(
+            usize::try_from(most).expect("a count") <= paid,
+            "{group}: {most}"
+        );
     }
 }
 
