@@ -281,6 +281,7 @@ fn run(load: i64, radius: f64, v: f64, gap: f64, substeps: usize, plant: Option<
             }
         }
         let mut parts = -0.5 * (1.0 + lf) * (G * hf) * (G * hf);
+        let mut set_by = [0.0; 2];
         for (i, (m, place)) in [(1.0, by_floor - by_pair), (lf, by_pair)]
             .into_iter()
             .enumerate()
@@ -288,6 +289,7 @@ fn run(load: i64, radius: f64, v: f64, gap: f64, substeps: usize, plant: Option<
             let free = (before[i].to_f64() - G * hf + place / m) * hf;
             let set = (w.bodies[i].position.y - was[i]).to_f64() - free;
             parts += m * G * set;
+            set_by[i] = set;
             if set.abs() > A_PUSH {
                 r.set.0 += 1;
                 r.set.1 += m * G * set;
@@ -320,14 +322,19 @@ fn run(load: i64, radius: f64, v: f64, gap: f64, substeps: usize, plant: Option<
         r.over = r.over.max(e - start);
         r.end = e;
         r.back = r.back.max(w.bodies[1].velocity.y.to_f64());
-        if k < 24 {
+        let near_plant = plant.is_some_and(|p| k + 3 >= p && k <= p + 3);
+        if k < 24 || near_plant {
             r.lines.push(format!(
-                "    {k:3} E {e:11.6} change {change:+.3e} | upper v {:+.4} lower v {:+.4} y {:.6} | pair by place {by_pair:.4e} by speed {:.4e} | floor by place {by_floor:.4e} by speed {:.4e} N s | pair made {place:+.3e} by place {speed:+.3e} by speed",
+                "    {k:3} E {e:11.6} change {change:+.3e} | upper v {:+.4} lower v {:+.4} y {:.6} | pair by place {by_pair:.4e} by speed {:.4e} | floor by place {by_floor:.4e} by speed {:.4e} N s | pair made {place:+.3e} by place {speed:+.3e} by speed | set without speed lower {:+.4e} upper {:+.4e} m | overlap of the balls before {:+.4e} m, of lower and floor {:+.4e} m | parts {parts:+.6e}",
                 w.bodies[1].velocity.y.to_f64(),
                 w.bodies[0].velocity.y.to_f64(),
                 w.bodies[0].position.y.to_f64(),
                 on_upper - by_pair,
                 on_upper + on_lower - by_floor,
+                set_by[0],
+                set_by[1],
+                LOW_R + radius - (was[1] - was[0]).to_f64(),
+                LOW_R - was[0].to_f64(),
             ));
         }
         if let Some(o) = whole.as_mut().filter(|_| (k + 1) % substeps == 0) {
@@ -445,6 +452,9 @@ fn a_planted_tenth_of_a_joule_is_seen() {
             "{name}: over the start {:+.3e} J (allowed {:.1e}), largest rise {:+.3e} J in substep {}",
             r.over, r.tolerance, r.rise.0, r.rise.1
         );
+        for l in r.lines.iter().skip(24) {
+            println!("{l}");
+        }
     }
     assert!(still.over <= still.tolerance);
     assert!(thrown.over > thrown.tolerance);

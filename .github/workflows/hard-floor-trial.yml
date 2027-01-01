@@ -17,8 +17,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_two_balls_hard_floor -- --nocapture --test-threads=1
+      - run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_two_balls_hard_floor --test analytic_resting_ball_kicks -- --nocapture --test-threads=1
       - if: always()
-        run: cargo clippy --locked --test analytic_two_balls_hard_floor -- -D warnings
+        run: cargo clippy --locked --test analytic_two_balls_hard_floor --test analytic_resting_ball_kicks -- -D warnings
       - if: always()
         run: cargo fmt --all --check
