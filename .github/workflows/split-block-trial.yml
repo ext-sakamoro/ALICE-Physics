@@ -7,17 +7,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
 jobs:
-  before:
-    name: Split block, tests against an entrance that refuses everything
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 2
-      - run: git checkout --detach HEAD~1 && git rev-parse HEAD
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_block -- --nocapture
   native:
     name: Split block, native tests
     runs-on: ubuntu-latest
