@@ -453,7 +453,7 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
     let mut dice = Dice(47);
     let mut blocks = vec![USUAL];
     blocks.extend((0..400).map(|_| dice.block()));
-    let (mut whole, mut fallen, mut ended, mut gone) = (0, 0, 0, 0);
+    let (mut whole, mut fallen, mut ended, mut gone, mut short) = (0, 0, 0, 0, 0);
     for p in &blocks {
         let Ok(arms) = p.arms() else { continue };
         let first = arms.first_touch().to_f64();
@@ -478,21 +478,25 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
             };
             assert!(left < 2.0 * p.arm, "{p:?} {down} {left}");
             let [_, w, _, c, _] = plain(&at);
-            if c < p.arm {
-                continue;
-            }
+            short += u32::from(c < p.arm);
             let held = 3.0 * p.bend() * w * w / c.powi(3);
             let split = p.toughness * p.width * left;
             assert!(apart(rest.split.to_f64(), split) < 1e-9 * split + 1e-12);
-            assert!(apart(rest.lost.to_f64(), held - split) < 1e-9 * held + 1e-12);
+            // the cube of a short arm keeps fewer digits: its last place is 2^-64
+            let digits = 1e-9 + 2f64.powi(-62) / c.powi(3);
+            assert!(
+                apart(rest.lost.to_f64(), held - split) < digits * held + 1e-12,
+                "{p:?} {down} {at:?}"
+            );
             fallen += 1;
             ended += u32::from(left < 1e-12);
         }
     }
     println!(
-        "compared: whole {whole}, fallen apart {fallen}, split to the end {ended}, passed {gone}"
+        "compared: whole {whole}, fallen apart {fallen}, split to the end {ended}, \
+         arm shorter than its thickness {short}, passed {gone}"
     );
-    assert!(whole >= 1000 && fallen >= 500 && ended >= 100 && gone >= 100);
+    assert!(whole >= 1000 && fallen >= 500 && ended >= 100 && gone >= 100 && short >= 100);
 
     // the usual block by hand, at the moment it falls apart: 3 E I = 2.275 N m², an opening of
     // 18.3 mm, 9 E I W / (Γ B) = 0.0657 m² and so C = 185.9 mm hold 0.1179 J; the last 20 mm
