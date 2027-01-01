@@ -11,10 +11,13 @@
 //!   back. An edge that leans by `T` against the upright touches a round ball of radius `R`
 //!   below its centre, at `R T / √(1 + T²)`. Friction `μ` on both sides: to go down the ball
 //!   has to overcome `2 P (T + μ) / (1 − μ T)`, and up the arms push with
-//!   `2 P (T − μ) / (1 + μ T)`.
+//!   `2 P (T − μ) / (1 + μ T)`. Over a metre of way `2 μ P (1 + T²) / (1 ∓ μ T)` rubs away, down
+//!   and up. With `μ T ≥ 1` at the first touch the ball jams there. With less than `2 H` ahead of
+//!   the crack the block falls apart.
 //! - **単位 (units)**: metres, kilograms, seconds, joules, newtons, pascals, J/m² for `Γ`.
 //! - **保存則 (conservation)**: with the crack in balance the work of the push is bending plus
-//!   splitting, so nothing is left over along the way.
+//!   splitting, so nothing is left over along the way. When the block falls apart, what the arms
+//!   hold over the splitting of the rest is named as lost.
 //! - **適用範囲 (range)**: [`SplitBlockError`] lists the limits.
 //! - **近似 (approximations)**: thin arms in plane stress without mass, one toughness, no loss
 //!   inside the material. Without shear the tip errs by 0.9 % at `C = 6 H` and 0.3 % at `10 H`;
@@ -38,6 +41,8 @@ const SHORTEST: i64 = 6;
 const WIDEST: i64 = 10;
 /// A ball takes at least this part of the arms' swing to get in.
 const SLOWEST: (i64, i64) = (715, 1000);
+/// With less than this ahead of the crack, in arm thicknesses, the block falls apart.
+const LAST: i64 = 2;
 
 /// Why a block was not built, or a ball not taken.
 ///
@@ -225,7 +230,7 @@ impl SplitBlock {
         let strength =
             between(config.strength, int(1000), int(1_000_000_000_000)).ok_or(E::Strength)?;
         let friction = between(config.friction, Fix128::ZERO, int(10)).ok_or(E::Friction)?;
-        if past(cut + arm.double(), height) {
+        if past(cut + arm * int(LAST), height) {
             return Err(E::Through);
         }
         let root = arm * Fix128::from_ratio(ROOT.0, ROOT.1);
@@ -469,27 +474,43 @@ impl SplitArms {
 
     /// What rubs away for a metre of way down (N), `None` if the ball is jammed.
     #[must_use]
-    pub fn rubbed_down(&self, _at: &SplitTouch) -> Option<Fix128> {
-        None
+    pub fn rubbed_down(&self, at: &SplitTouch) -> Option<Fix128> {
+        let mu = self.block.config.friction;
+        let left = Fix128::ONE - mu * at.lean;
+        (left > Fix128::ZERO).then(|| self.along(at) / left)
     }
 
     /// What rubs away for a metre of way up (N).
     #[must_use]
-    pub fn rubbed_up(&self, _at: &SplitTouch) -> Fix128 {
-        Fix128::ZERO
+    pub fn rubbed_up(&self, at: &SplitTouch) -> Fix128 {
+        self.along(at) / (Fix128::ONE + self.block.config.friction * at.lean)
+    }
+
+    /// `2 μ P (1 + T²)`
+    fn along(&self, at: &SplitTouch) -> Fix128 {
+        let slant = Fix128::ONE + at.lean * at.lean;
+        self.press(at).double() * self.block.config.friction * slant
     }
 
     /// Whether the ball jams where it first touches: friction holds it there against any force.
     #[must_use]
     pub fn jams(&self) -> bool {
-        false
+        // `steepest` is the lean at the first touch and 1 more
+        self.block.config.friction * (self.steepest - Fix128::ONE) >= Fix128::ONE
     }
 
     /// What is left when the block falls apart, `None` while two arm thicknesses or more are
     /// ahead of the crack.
     #[must_use]
-    pub fn falls_apart(&self, _at: &SplitTouch) -> Option<SplitRest> {
-        None
+    pub fn falls_apart(&self, at: &SplitTouch) -> Option<SplitRest> {
+        let c = &self.block.config;
+        past(at.tip + c.arm * Fix128::from_int(LAST), c.height).then(|| {
+            let split = c.toughness * c.width * (c.height - at.tip).max(Fix128::ZERO);
+            SplitRest {
+                split,
+                lost: self.held(at) - split,
+            }
+        })
     }
 }
 
