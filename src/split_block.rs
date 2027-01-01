@@ -33,6 +33,10 @@ use crate::math_util::{held, past};
 
 /// Rounds of the search for the place of contact.
 const ROUNDS: u32 = 64;
+
+/// The steepest lean looked at once the crack has reached the block's end. The arm gets short
+/// there, and the lean `3 W / (2 C)` passes the one at the first touch.
+const STEEPEST_AT_THE_END: i64 = 64;
 /// The give of the material behind the tip, in arm thicknesses.
 const ROOT: (i64, i64) = (677, 1000);
 /// The least arm, in arm thicknesses.
@@ -368,7 +372,7 @@ impl SplitArms {
             return None;
         }
         let b = &self.block;
-        let (depth, open, lean) = self.search(down, Some(tip));
+        let (depth, open, lean) = self.search(down, Some(tip), self.steepest);
         let arm = tip - depth + b.root;
         if open <= Fix128::ZERO || arm >= b.balance(open) {
             return Some(SplitTouch {
@@ -379,7 +383,7 @@ impl SplitArms {
                 tip,
             });
         }
-        let (depth, open, lean) = self.search(down, None);
+        let (depth, open, lean) = self.search(down, None, self.steepest);
         let arm = b.balance(open);
         let found = depth + arm - b.root;
         if found <= b.config.height {
@@ -394,9 +398,12 @@ impl SplitArms {
         }
         // the crack ends where the block ends
         let tip = tip.max(b.config.height);
-        let (depth, open, lean) = self.search(down, Some(tip));
+        let limit = Fix128::from_int(STEEPEST_AT_THE_END);
+        let (depth, open, lean) = self.search(down, Some(tip), limit);
         let arm = tip - depth + b.root;
-        (arm > Fix128::ZERO).then_some(SplitTouch {
+        // where no lean gives a balance the search ends at its limit: nothing holds the ball there
+        let balanced = (lean - limit).abs() > Fix128::from_raw(0, 1 << 24);
+        (arm > Fix128::ZERO && balanced).then_some(SplitTouch {
             depth,
             open,
             lean,
@@ -406,8 +413,9 @@ impl SplitArms {
     }
 
     /// The lean at which ball and edge fit, by halving: with it the depth of the contact and the
-    /// opening. `tip` is where the crack stays, or none for a crack in balance.
-    fn search(&self, down: Fix128, tip: Option<Fix128>) -> (Fix128, Fix128, Fix128) {
+    /// opening. `tip` is where the crack stays, or none for a crack in balance. `limit`
+    /// is the steepest lean looked at.
+    fn search(&self, down: Fix128, tip: Option<Fix128>, limit: Fix128) -> (Fix128, Fix128, Fix128) {
         let b = &self.block;
         let c = &b.config;
         let one = Fix128::ONE;
@@ -418,7 +426,7 @@ impl SplitArms {
             let gap = c.notch * (one - depth.max(zero) / c.notch_depth).max(zero);
             (depth, self.radius * upright - gap)
         };
-        let (mut low, mut high) = (zero, self.steepest);
+        let (mut low, mut high) = (zero, limit);
         for _ in 0..ROUNDS {
             let lean = (low + high).half();
             let (depth, open) = place(lean);
