@@ -119,6 +119,23 @@ impl Plain {
         })
     }
 
+    /// Which piece of the edge a depth is on (top edge, notch's face, its lower edge, below it),
+    /// and the least and the greatest lean with which a ball can lie there on arms that `bent`
+    /// leans over by themselves. Told by the place alone: on a face there is one lean, on an edge
+    /// every one between those of the two faces that meet there.
+    fn leans_at_rest(&self, depth: f64, bent: f64) -> (usize, f64, f64) {
+        let notch = bent + self.notch / self.notch_depth;
+        if depth < 1e-12 {
+            (0, notch, f64::INFINITY)
+        } else if depth < self.notch_depth - 1e-12 {
+            (1, notch, notch)
+        } else if depth <= self.notch_depth + 1e-12 {
+            (2, bent, notch)
+        } else {
+            (3, bent, bent)
+        }
+    }
+
     /// Depth, opening and tip at the contact: the face of the block is followed downwards from
     /// the top until the ball's surface leans no more than the edge.
     fn face(&self, down: f64, tip: f64) -> (f64, f64, f64) {
@@ -526,6 +543,7 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
     let mut blocks = vec![USUAL];
     blocks.extend((0..400).map(|_| dice.block()));
     let (mut whole, mut fallen, mut ended, mut gone, mut short) = (0, 0, 0, 0, 0);
+    let mut resting = [0; 4];
     for p in &blocks {
         let Ok(arms) = p.arms() else { continue };
         let first = arms.first_touch().to_f64();
@@ -557,14 +575,34 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
             assert!(left < 2.0 * p.arm, "{p:?} {down} {left}");
             let [_, w, _, c, _] = plain(&at);
             short += u32::from(c < p.arm);
-            // past the end the ball still rests on the arms only where they can hold it: the
-            // lean is that of two bent beams, 3 W / (2 C)
+            // past the end the ball still rests on the arms only where they can hold it. On a
+            // face the lean is that of two bent beams, 3 W / (2 C), in the notch plus the
+            // notch's own; on an edge it lies between those of the faces that meet there
             if left < 1e-12 {
-                let lean = at.lean.to_f64();
+                let (place, least, most) = p.leans_at_rest(at.depth.to_f64(), 1.5 * w / c);
+                let allowed = 1e-9 * p.radius;
+                let off = |lean: f64| (least - lean).max(lean - most) * c;
+                assert!(off(at.lean.to_f64()) < allowed, "{p:?} {down} {at:?}");
+                // on an edge that is a range: the ball itself tells which lean it is
+                let on_ball = |lean: f64| p.radius * lean / lean.hypot(1.0);
+                let below = at.depth.to_f64() - down;
                 assert!(
-                    apart(lean * c, 1.5 * w) < 1e-9 * p.radius,
+                    apart(below, on_ball(at.lean.to_f64())) < 1e-12,
                     "{p:?} {down} {at:?}"
                 );
+                // on the lower edge a lean half way between the two is seen
+                assert!(
+                    place != 2 || apart(below, on_ball(f64::midpoint(least, most))) > 1e-12,
+                    "{p:?} {down} {at:?}"
+                );
+                // a lean just outside is seen; on the top edge none is too great
+                let hair = 2.0 * allowed / c;
+                assert!(off(least - hair) > allowed, "{p:?} {down} {at:?}");
+                assert!(
+                    place == 0 || off(most + hair) > allowed,
+                    "{p:?} {down} {at:?}"
+                );
+                resting[place] += 1;
             }
             let held = 3.0 * p.bend() * w * w / c.powi(3);
             let split = p.toughness * p.width * left;
@@ -581,9 +619,11 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
     }
     println!(
         "compared: whole {whole}, fallen apart {fallen}, split to the end {ended}, \
-         arm shorter than its thickness {short}, passed {gone}"
+         arm shorter than its thickness {short}, passed {gone}; split to the end by place: \
+         top edge, face, lower edge, below {resting:?}"
     );
     assert!(whole >= 1000 && fallen >= 500 && ended >= 100 && gone >= 100 && short >= 100);
+    assert!(resting.iter().all(|n| *n >= 20), "{resting:?}");
 
     // the usual block by hand, at the moment it falls apart: 3 E I = 2.275 N m², an opening of
     // 18.3 mm, 9 E I W / (Γ B) = 0.0657 m² and so C = 185.9 mm hold 0.1179 J; the last 20 mm
