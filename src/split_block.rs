@@ -361,7 +361,7 @@ impl SplitArms {
     }
 
     /// Where the ball touches with its centre `down` below the top and the crack's tip at `tip`
-    /// before. `None` if it does not reach the block.
+    /// before. `None` if it does not reach the block, or has passed its lower end.
     #[must_use]
     pub fn touch(&self, down: Fix128, tip: Fix128) -> Option<SplitTouch> {
         if down <= self.first {
@@ -395,11 +395,12 @@ impl SplitArms {
         // the crack ends where the block ends
         let tip = tip.max(b.config.height);
         let (depth, open, lean) = self.search(down, Some(tip));
-        Some(SplitTouch {
+        let arm = tip - depth + b.root;
+        (arm > Fix128::ZERO).then_some(SplitTouch {
             depth,
             open,
             lean,
-            arm: tip - depth + b.root,
+            arm,
             tip,
         })
     }
