@@ -196,8 +196,59 @@ impl SplitBlock {
     ///
     /// [`SplitBlockError`] for the first limit that is broken.
     pub fn new(config: &SplitBlockConfig) -> Result<Self, SplitBlockError> {
-        let _ = config;
-        Err(SplitBlockError::Arm)
+        use SplitBlockError as E;
+        let int = Fix128::from_int;
+        let milli = Fix128::from_ratio(1, 1000);
+        let tenth = Fix128::from_ratio(1, 10_000);
+        let arm = between(config.arm, milli, Fix128::ONE).ok_or(E::Arm)?;
+        let width = between(config.width, milli, Fix128::ONE).ok_or(E::Arm)?;
+        let notch = between(config.notch, tenth, arm)
+            .filter(|n| *n < arm)
+            .ok_or(E::Notch)?;
+        let height = between(config.height, milli, int(10)).ok_or(E::Height)?;
+        let cut = config.cut;
+        let notch_depth = between(config.notch_depth, tenth, cut).ok_or(E::Depth)?;
+        let stiffness = between(config.stiffness, int(1_000_000), int(1_000_000_000_000))
+            .ok_or(E::Stiffness)?;
+        let toughness = between(config.toughness, Fix128::from_ratio(1, 10), int(1_000_000))
+            .ok_or(E::Toughness)?;
+        let density = between(config.density, Fix128::ONE, int(100_000)).ok_or(E::Density)?;
+        let strength =
+            between(config.strength, int(1000), int(1_000_000_000_000)).ok_or(E::Strength)?;
+        let friction = between(config.friction, Fix128::ZERO, int(10)).ok_or(E::Friction)?;
+        if past(cut + arm.double(), height) {
+            return Err(E::Through);
+        }
+        let root = arm * Fix128::from_ratio(ROOT.0, ROOT.1);
+        if past(arm * int(SHORTEST), cut - notch_depth + root) {
+            return Err(E::Short);
+        }
+        // the greatest stress at the tip of a crack in balance, √(3 E Γ / H)
+        if past(
+            (stiffness * int(3)).sqrt() * (toughness / arm).sqrt(),
+            strength,
+        ) {
+            return Err(E::Weak);
+        }
+        let cube = arm * arm * arm;
+        Ok(Self {
+            config: SplitBlockConfig {
+                arm,
+                width,
+                height,
+                notch,
+                notch_depth,
+                cut,
+                stiffness,
+                toughness,
+                density,
+                strength,
+                friction,
+            },
+            bend: stiffness * cube * width / int(4),
+            root,
+            reach: (stiffness * cube * Fix128::from_ratio(3, 4) / toughness).sqrt(),
+        })
     }
 
     /// The settings.
