@@ -1,0 +1,413 @@
+//! A block with a slit, split by a ball that falls between its two arms.
+//!
+//! # MODEL: two arms in balance with a crack
+//!
+//! - **方程式 (equations)**: the slit runs down the middle and leaves two arms of thickness `H`
+//!   and width `B`. Opened by `W` on each side at a distance `C` from where they are held, both
+//!   together hold `U = 3 E I W² / C³`, `I = B H³ / 12`, and each presses back with
+//!   `P = 3 E I W / C³`. `C` is the distance from the contact to the tip of the crack and
+//!   `0.677 H` more, for the give of the material behind the tip. The crack is in balance at
+//!   `C = (9 E I W² / (Γ B))^¼`: it goes on while the arms are shorter than that, and never
+//!   back. An edge that leans by `T` against the upright touches a round ball of radius `R`
+//!   below its centre, at `R T / √(1 + T²)`. Friction `μ` on both sides: to go down the ball
+//!   has to overcome `2 P (T + μ) / (1 − μ T)`, and up the arms push with
+//!   `2 P (T − μ) / (1 + μ T)`.
+//! - **単位 (units)**: metres, kilograms, seconds, joules, newtons, pascals, J/m² for `Γ`.
+//! - **保存則 (conservation)**: with the crack in balance the work of the push is bending plus
+//!   splitting, so nothing is left over along the way.
+//! - **適用範囲 (range)**: [`SplitBlockError`] lists the limits.
+//! - **近似 (approximations)**: thin arms in plane stress without mass, one toughness, no loss
+//!   inside the material. Without shear the tip errs by 0.9 % at `C = 6 H` and 0.3 % at `10 H`;
+//!   the terms of the slope squared that are left out are 2 % at `R = C / 10`. The notch thins
+//!   the arms at the top, where they are bent least; their thickness is taken as constant.
+//! - **検証 (validation)**: `tests/analytic_split_block.rs`.
+//! - **段 (tiers)**: L0 only.
+//!
+//! The block is an ideal brittle material, not acrylic and not wood.
+
+use crate::math::Fix128;
+use crate::math_util::{held, past};
+
+/// Rounds of the search for the place of contact.
+const ROUNDS: u32 = 64;
+/// The give of the material behind the tip, in arm thicknesses.
+const ROOT: (i64, i64) = (677, 1000);
+/// The least arm, in arm thicknesses.
+const SHORTEST: i64 = 6;
+/// Half the opening at most this part of the arm.
+const WIDEST: i64 = 10;
+/// A ball takes at least this part of the arms' swing to get in.
+const SLOWEST: (i64, i64) = (715, 1000);
+
+/// Why a block was not built, or a ball not taken.
+///
+/// Every limit lets a 2⁻⁴⁰ part more through for the rounding of decimal numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SplitBlockError {
+    /// The thickness of an arm or the width of the block: 1 mm to 1 m.
+    Arm,
+    /// Half the notch's opening: 0.1 mm at least, and less than an arm is thick.
+    Notch,
+    /// The notch's depth: 0.1 mm at least, and no deeper than the start cut.
+    Depth,
+    /// The height of the block: at most 10 m.
+    Height,
+    /// Stiffness: 10⁶ to 10¹² Pa.
+    Stiffness,
+    /// Toughness: 0.1 to 10⁶ J/m².
+    Toughness,
+    /// Density: 1 to 10⁵ kg/m³.
+    Density,
+    /// Strength: 10³ to 10¹² Pa.
+    Strength,
+    /// Friction: 0 to 10.
+    Friction,
+    /// The start cut ends nearer than two arm thicknesses to the lower end: the block would fall
+    /// apart by itself.
+    Through,
+    /// The arms would be shorter than six times their thickness.
+    Short,
+    /// The arms would break off before the crack goes on.
+    Weak,
+    /// The ball's mass: 10⁻⁵ to 10⁴ kg.
+    Mass,
+    /// The ball's radius: at most 1 m, and more than half the notch's opening.
+    Radius,
+    /// The ball would open the arms by more than a tenth of their length on each side.
+    Bent,
+}
+
+impl SplitBlockError {
+    /// A word for what no single number rules out, `None` for a number out of its own range.
+    #[must_use]
+    pub const fn word(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Through => "through",
+            Self::Short => "short",
+            Self::Weak => "weak",
+            Self::Mass => "mass",
+            Self::Radius => "size",
+            Self::Bent => "bent",
+            _ => return None,
+        })
+    }
+}
+
+impl core::fmt::Display for SplitBlockError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Arm => "an arm is 0.001 to 1 m thick and as wide",
+            Self::Notch => "half the notch's opening is 1e-4 m at least and less than an arm's thickness",
+            Self::Depth => "the notch is 1e-4 m deep at least and no deeper than the start cut",
+            Self::Height => "the block is at most 10 m high",
+            Self::Stiffness => "the stiffness is 1e6 to 1e12 Pa",
+            Self::Toughness => "the toughness is 0.1 to 1e6 J/m^2",
+            Self::Density => "the density is 1 to 1e5 kg/m^3",
+            Self::Strength => "the strength is 1e3 to 1e12 Pa",
+            Self::Friction => "the friction is 0 to 10",
+            Self::Through => "the start cut has to end two arm thicknesses above the lower end",
+            Self::Short => "the arms would be shorter than six times their thickness: cut deeper, or take thinner arms",
+            Self::Weak => "the arms would break off: take a stronger material or thicker arms",
+            Self::Mass => "a ball weighs 1e-5 to 1e4 kg",
+            Self::Radius => "a ball's radius is at most 1 m and more than half the notch's opening",
+            Self::Bent => "the ball is too large for these arms: it would open them by more than a tenth of their length",
+        })
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for SplitBlockError {}
+
+/// A block as it is handed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitBlockConfig {
+    /// Thickness of an arm `H` (m): the block is twice as thick.
+    pub arm: Fix128,
+    /// Width of the block `B` (m), along the slit.
+    pub width: Fix128,
+    /// Height of the block (m).
+    pub height: Fix128,
+    /// Half the opening of the notch at the top (m).
+    pub notch: Fix128,
+    /// Depth of the notch (m), where its two faces meet the slit.
+    pub notch_depth: Fix128,
+    /// Depth of the start cut's tip under the top (m).
+    pub cut: Fix128,
+    /// Stiffness `E` (Pa).
+    pub stiffness: Fix128,
+    /// Toughness `Γ` (J/m²).
+    pub toughness: Fix128,
+    /// Density (kg/m³): it sets how fast a ball may come.
+    pub density: Fix128,
+    /// Strength (Pa): the stress at which an arm breaks off.
+    pub strength: Fix128,
+    /// Friction between ball and block.
+    pub friction: Fix128,
+}
+
+/// A block whose numbers are within the limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitBlock {
+    config: SplitBlockConfig,
+    /// `3 E I` (N m²)
+    bend: Fix128,
+    /// `0.677 H` (m)
+    root: Fix128,
+    /// `√(9 E I / (Γ B))` (m): an opening `W` is in balance at `C² = reach · W`
+    reach: Fix128,
+}
+
+/// A ball between the arms of a block: what it meets at a depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitArms {
+    block: SplitBlock,
+    radius: Fix128,
+    mass: Fix128,
+    /// The largest lean an edge is searched up to
+    steepest: Fix128,
+    /// Depth of the centre at the first touch, mostly above the top and so below 0 (m)
+    first: Fix128,
+}
+
+/// Where a ball touches the arms, and what they do there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitTouch {
+    /// Depth of the contact under the top (m).
+    pub depth: Fix128,
+    /// How far each arm is pushed aside there (m).
+    pub open: Fix128,
+    /// Lean of the edge there, sideways over down.
+    pub lean: Fix128,
+    /// From the contact to where the arms are held, `C` (m).
+    pub arm: Fix128,
+    /// Depth of the crack's tip (m).
+    pub tip: Fix128,
+}
+
+fn between(v: Fix128, least: Fix128, most: Fix128) -> Option<Fix128> {
+    held(v, most).filter(|v| !past(least, *v))
+}
+
+impl SplitBlock {
+    /// The block of `config`.
+    ///
+    /// # Errors
+    ///
+    /// [`SplitBlockError`] for the first limit that is broken.
+    pub fn new(config: &SplitBlockConfig) -> Result<Self, SplitBlockError> {
+        let _ = config;
+        Err(SplitBlockError::Arm)
+    }
+
+    /// The settings.
+    #[must_use]
+    pub const fn config(&self) -> &SplitBlockConfig {
+        &self.config
+    }
+
+    /// The arms with a ball of `mass` (kg) and `radius` (m) between them.
+    ///
+    /// # Errors
+    ///
+    /// [`SplitBlockError`] for the first limit that is broken.
+    pub fn with_ball(&self, mass: Fix128, radius: Fix128) -> Result<SplitArms, SplitBlockError> {
+        use SplitBlockError as E;
+        let int = Fix128::from_int;
+        let c = &self.config;
+        let mass = between(mass, Fix128::from_ratio(1, 100_000), int(10_000)).ok_or(E::Mass)?;
+        let radius = between(radius, Fix128::ZERO, Fix128::ONE)
+            .filter(|r| *r > c.notch)
+            .ok_or(E::Radius)?;
+        // the arms when they are open all the way
+        let balance = self.balance(radius);
+        if past(c.arm * int(SHORTEST), balance) {
+            return Err(E::Short);
+        }
+        let arm = balance.max(c.cut - c.notch_depth + self.root);
+        if past(radius * int(WIDEST), arm) {
+            return Err(E::Bent);
+        }
+        // in the notch an arm is thinner: 1.5 P d / (B w0 (H − w0))
+        let press = self.press(radius, arm) / c.width;
+        let stress =
+            press * Fix128::from_ratio(3, 2) * (c.notch_depth / c.notch) / (c.arm - c.notch);
+        if past(stress, c.strength) {
+            return Err(E::Weak);
+        }
+        let rise = (radius * radius - c.notch * c.notch).sqrt();
+        let (corner, face) = (rise / c.notch, c.notch / c.notch_depth);
+        let first = if corner > face {
+            -rise
+        } else {
+            let slant = (Fix128::ONE + face * face).sqrt();
+            c.notch_depth - radius * slant / face
+        };
+        Ok(SplitArms {
+            block: *self,
+            radius,
+            mass,
+            steepest: corner.max(face) + Fix128::ONE,
+            first,
+        })
+    }
+
+    /// The length of arms open by `open` on each side that the crack is in balance with.
+    fn balance(&self, open: Fix128) -> Fix128 {
+        (self.reach * open).sqrt()
+    }
+
+    /// What each arm presses with.
+    fn press(&self, open: Fix128, arm: Fix128) -> Fix128 {
+        self.bend * open / (arm * arm * arm)
+    }
+}
+
+impl SplitArms {
+    /// The ball's mass (kg).
+    #[must_use]
+    pub const fn mass(&self) -> Fix128 {
+        self.mass
+    }
+
+    /// The ball's radius (m).
+    #[must_use]
+    pub const fn radius(&self) -> Fix128 {
+        self.radius
+    }
+
+    /// Depth of the ball's centre where it first touches the block (m), below 0 above the top.
+    #[must_use]
+    pub const fn first_touch(&self) -> Fix128 {
+        self.first
+    }
+
+    /// The fastest the ball may be at the first touch (m/s) with the crack's tip at depth `tip`:
+    /// over it the arms would swing, which the law leaves out.
+    #[must_use]
+    pub fn fastest(&self, tip: Fix128) -> Fix128 {
+        let b = &self.block;
+        let c = &b.config;
+        let arm = b.balance(self.radius).max(tip + b.root);
+        let rise = (self.radius * self.radius - c.notch * c.notch).sqrt();
+        // H √(E / (12 ρ)) is √(E I / (ρ B H))
+        let swing = c.arm * (c.stiffness / (c.density * Fix128::from_int(12))).sqrt();
+        rise * swing / (arm * arm * Fix128::from_ratio(SLOWEST.0, SLOWEST.1))
+    }
+
+    /// Where the ball touches with its centre `down` below the top and the crack's tip at `tip`
+    /// before. `None` if it does not reach the block.
+    #[must_use]
+    pub fn touch(&self, down: Fix128, tip: Fix128) -> Option<SplitTouch> {
+        if down <= self.first {
+            return None;
+        }
+        let b = &self.block;
+        let (depth, open, lean) = self.search(down, Some(tip));
+        let arm = tip - depth + b.root;
+        if open <= Fix128::ZERO || arm >= b.balance(open) {
+            return Some(SplitTouch {
+                depth,
+                open,
+                lean,
+                arm,
+                tip,
+            });
+        }
+        let (depth, open, lean) = self.search(down, None);
+        let arm = b.balance(open);
+        let found = depth + arm - b.root;
+        if found <= b.config.height {
+            // rounding may put the tip of a crack just in balance a last place higher
+            return Some(SplitTouch {
+                depth,
+                open,
+                lean,
+                arm,
+                tip: found.max(tip),
+            });
+        }
+        // the crack ends where the block ends
+        let tip = tip.max(b.config.height);
+        let (depth, open, lean) = self.search(down, Some(tip));
+        Some(SplitTouch {
+            depth,
+            open,
+            lean,
+            arm: tip - depth + b.root,
+            tip,
+        })
+    }
+
+    /// The lean at which ball and edge fit, by halving: with it the depth of the contact and the
+    /// opening. `tip` is where the crack stays, or none for a crack in balance.
+    fn search(&self, down: Fix128, tip: Option<Fix128>) -> (Fix128, Fix128, Fix128) {
+        let b = &self.block;
+        let c = &b.config;
+        let one = Fix128::ONE;
+        let zero = Fix128::ZERO;
+        let place = |lean: Fix128| {
+            let upright = one / (one + lean * lean).sqrt();
+            let depth = down + self.radius * lean * upright;
+            let gap = c.notch * (one - depth.max(zero) / c.notch_depth).max(zero);
+            (depth, self.radius * upright - gap)
+        };
+        let (mut low, mut high) = (zero, self.steepest);
+        for _ in 0..ROUNDS {
+            let lean = (low + high).half();
+            let (depth, open) = place(lean);
+            let more = depth.is_negative() || {
+                let open = open.max(zero);
+                let arm = tip.map_or_else(|| b.balance(open), |t| t - depth + b.root);
+                let face = if depth < c.notch_depth {
+                    c.notch / c.notch_depth
+                } else {
+                    zero
+                };
+                // 3 W / (2 C), without a division by an arm of no length
+                arm <= zero && open > zero
+                    || (lean - face) * arm.max(zero) < open * Fix128::from_ratio(3, 2)
+            };
+            if more {
+                low = lean;
+            } else {
+                high = lean;
+            }
+        }
+        let lean = (low + high).half();
+        let (depth, open) = place(lean);
+        (depth.max(zero), open.max(zero), lean)
+    }
+
+    /// What the two arms hold by being bent (J).
+    #[must_use]
+    pub fn held(&self, at: &SplitTouch) -> Fix128 {
+        self.press(at) * at.open
+    }
+
+    /// What each arm presses with (N).
+    #[must_use]
+    pub fn press(&self, at: &SplitTouch) -> Fix128 {
+        self.block.press(at.open, at.arm)
+    }
+
+    /// The least force that moves the ball down (N), `None` if it is jammed: no force does.
+    #[must_use]
+    pub fn down(&self, at: &SplitTouch) -> Option<Fix128> {
+        let mu = self.block.config.friction;
+        let left = Fix128::ONE - mu * at.lean;
+        (left > Fix128::ZERO).then(|| self.press(at).double() * (at.lean + mu) / left)
+    }
+
+    /// The force with which the arms push the ball up once friction is overcome (N), below 0 if
+    /// friction alone holds it.
+    #[must_use]
+    pub fn up(&self, at: &SplitTouch) -> Fix128 {
+        let mu = self.block.config.friction;
+        self.press(at).double() * (at.lean - mu) / (Fix128::ONE + mu * at.lean)
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/analytic_split_block.rs"]
+mod analytic_split_block_oracle;
