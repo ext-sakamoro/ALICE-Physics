@@ -32,7 +32,13 @@ jobs:
         name: how places are looked for, and how many looks a drop takes
         run: cargo test --no-fail-fast --locked --profile ci-test --lib split_block_search_oracles -- --nocapture --test-threads=1
       - if: always()
-        run: cargo clippy --locked --all-targets -- -D warnings
+        name: the lint over everything, all of it named at once
+        run: |
+          cargo clippy --locked --all-targets --keep-going -- -D warnings || {
+            echo "red; once more without stopping at the library, so that tests and examples are named too"
+            cargo clippy --locked --all-targets --keep-going
+            exit 1
+          }
       - if: always()
         name: add the wasm target to the toolchain that the repository pins
         run: rustup target add wasm32-unknown-unknown
@@ -46,6 +52,70 @@ jobs:
         run: python3 scripts/g2_comparisons.py
       - if: always()
         run: cargo fmt --all --check
+      - if: always()
+        name: each of three planted faults turns its test red
+        run: |
+          cat > fault.py <<'PY'
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          FALL, RESIDENT = "src/split_block/fall.rs", "src/split_block/resident.rs"
+          LIB = ["--lib", "split_block_search_oracles"]
+          FAULTS = [
+              (
+                  "the lean read a picometre under the touch",
+                  FALL,
+                  "            edge.lean\n        } else {",
+                  "            self.arms.grip_at(ball, edge, edge.first + Fix128::from_ratio(1, 1_000_000_000_000), ball.tip).lean\n        } else {",
+                  ["--test", "analytic_split_fall"],
+                  "a_ball_shut_in_on_the_way_stops_there_and_it_is_said",
+              ),
+              (
+                  "the coarse place taken without the full sum's correction",
+                  FALL,
+                  "            if owes <= zero && (slope <= zero || -owes <= slope * FINE) {",
+                  "            if owes <= zero || slope > zero {",
+                  LIB,
+                  "a_way_up_ends_where_halving_and_the_whole_scan_find_it",
+              ),
+              (
+                  "the count of the long search forgotten",
+                  RESIDENT,
+                  "self.in_full = self.in_full.saturating_add(u64::from(l.in_full));",
+                  "",
+                  LIB,
+                  "a_resident_tells_how_often_it_searched_in_full",
+              ),
+          ]
+          caught = 0
+          for name, file, old, new, which, test in FAULTS:
+              path = Path(file)
+              whole = path.read_text(encoding="utf-8")
+              if whole.count(old) != 1:
+                  sys.exit(f"{name}: the place is there {whole.count(old)} times")
+              path.write_text(whole.replace(old, new), encoding="utf-8")
+              try:
+                  run = subprocess.run(
+                      ["cargo", "test", "--no-fail-fast", "--locked", "--profile", "ci-test", *which,
+                       "--", "--nocapture", "--test-threads=1"],
+                      capture_output=True, text=True, encoding="utf-8", check=False,
+                  )
+              finally:
+                  path.write_text(whole, encoding="utf-8")
+              said = run.stdout + run.stderr
+              red = re.search(rf"^    \S*{test}$", said, re.MULTILINE) is not None
+              ran = re.search(r"test result: FAILED\. \d+ passed; \d+ failed", said)
+              print(name, "|", ran.group(0) if ran else "no test ran", "| its own test red:", red, flush=True)
+              if not (red and ran):
+                  print(said[-4000:])
+              caught += bool(red and ran)
+          print("faults", len(FAULTS), "caught", caught)
+          sys.exit(0 if caught == len(FAULTS) == 3 else 1)
+          PY
+          python3 fault.py
+          git diff --exit-code -- src
   time:
     name: Split block, time of a step
     runs-on: ubuntu-latest

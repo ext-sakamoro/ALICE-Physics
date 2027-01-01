@@ -17,13 +17,16 @@
 //! - **保存則 (conservation)**: [`SplitFall::total`] is the same after every step.
 //! - **適用範囲 (range)**: a ball that nobody pushes from the first touch on, `h` at most 1/240 s and
 //!   unchanged while it touches.
-//! - **近似 (approximations)**: on a way up whose push changes, 32 places are looked at before the
-//!   halving, and a narrower stretch that is paid for can be missed. The place of a stop depends on
+//! - **近似 (approximations)**: on a way up whose push changes, 32 places are looked at, and
+//!   a narrower stretch that is paid for can be missed. A coarse sum picks the place and the end,
+//!   and the full sum sets the end right to 2⁻⁴⁸ m. Off the middle the last figures grow along the
+//!   way: a start moved by 1e-13 m can part by more than 1e-10 m before the drop ends, so the far
+//!   end of such a drop isn't predicted to its last figures. The place of a stop depends on
 //!   where in its substep it falls, so a finer `h` can miss more in a single drop.
 //! - **Friction that closes on the way** (`μ T ≥ 1`) ends the way before that place. Each part of a
 //!   way is looked at in four places, and a closed stretch so short that it lies between them isn't
-//!   seen: the ball passes it and the heat of rubbing can come out too small, or fall. In the usual
-//!   block with a friction of 0.20 to 0.26 nothing closes.
+//!   seen: the ball passes it and the heat of rubbing can come out too small, never
+//!   negative. In the usual block with a friction of 0.20 to 0.26 nothing closes.
 //! - **検証 (validation)**: `tests/analytic_split_fall.rs`.
 //! - **段 (tiers)**: L0 only.
 
@@ -42,8 +45,13 @@ const ROUNDS: u32 = 60;
 const CRACK_ROUNDS: u32 = 50;
 /// The ends of a search for a place close in until they are this near each other (m), 2⁻³⁴.
 const NEAR: Fix128 = Fix128::from_raw(0, 1 << 30);
-/// Places looked at on a way up before the halving.
+/// Places looked at on a way up that starts unpaid.
 const SCAN: i64 = 32;
+/// How near the end of a way up is to the last place that is paid for, and a place sideways to where
+/// the forces balance: 2⁻⁴⁸ m, which at 480 substeps a second is 2e-12 m/s.
+const FINE: Fix128 = Fix128::from_raw(0, 1 << 16);
+/// Times the end of a way up is set right by the full sum, before it is looked for by that sum alone.
+const CORRECTIONS: u32 = 12;
 /// Times a way or a bracket may grow.
 const GROWTH: u32 = 64;
 /// The force (N) that stands for a jammed ball, which no force moves.
@@ -70,6 +78,17 @@ pub enum SplitPlace {
     Missed,
     /// The block fell apart and let it go.
     Through,
+}
+
+/// What a substep has to say beside where the ball is now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[must_use]
+pub struct SplitSaid {
+    /// A part of the way it looked at was seen to close and to open again.
+    pub shut: bool,
+    /// Ends of a way up that the corrected coarse sum didn't settle on, so that every place was
+    /// asked by the full sum. That finds the same end and takes several times as long.
+    pub in_full: u32,
 }
 
 /// A ball in the block, or above it, and everything that was booked for it.
@@ -133,6 +152,15 @@ pub(super) struct Way {
     pub(super) barred: Option<Fix128>,
 }
 
+/// A place on a way up: how far up it is, what rubs on the way there by a coarse sum, and what that
+/// way is short of.
+#[derive(Clone, Copy)]
+struct Rise {
+    by: Fix128,
+    rubbed: Fix128,
+    owes: Fix128,
+}
+
 /// The places on a way, in order.
 struct Places {
     list: [Fix128; PARTS * PIECES],
@@ -158,6 +186,8 @@ struct Substep<'a> {
     struck: bool,
     /// Whether friction closed on a part of a way down and opened again further on
     shut: Cell<bool>,
+    /// Ends of a way up that were looked for by the full sum alone
+    in_full: Cell<u32>,
 }
 
 fn square(x: Fix128) -> Fix128 {
@@ -252,6 +282,43 @@ pub(super) fn end_of_way(
     } else {
         look(low).0
     }
+}
+
+/// The last way up that is paid for between two, of which the first is and the second isn't, each
+/// with what it is short of. `look` goes a way and says the same of it. `None` if that is no way.
+fn last_way_up(
+    low: (Fix128, Fix128),
+    high: (Fix128, Fix128),
+    look: impl Fn(Fix128) -> (Way, Fix128),
+) -> Option<Way> {
+    let zero = Fix128::ZERO;
+    // counted back from `high`, so that the value falls
+    let ends = [(zero, high.1), (high.0 - low.0, low.1)];
+    let mut by = if let Some(back) = close_in(|back| look(high.0 - back).1, ends, NEAR, ROUNDS) {
+        high.0 - back
+    } else {
+        let (mut paid, mut owed) = (low.0, high.0);
+        for _ in 0..ROUNDS {
+            let middle = (paid + owed).half();
+            if look(middle).1 <= zero {
+                paid = middle;
+            } else {
+                owed = middle;
+            }
+        }
+        paid
+    };
+    // never a way that isn't paid for
+    let mut more = Fix128::from_raw(0, 1 << 8);
+    while by > low.0 {
+        let (way, owes) = look(by);
+        if owes <= zero {
+            return Some(way);
+        }
+        by = by - more;
+        more = more.double().double();
+    }
+    (low.0 > zero).then(|| look(low.0).0)
 }
 
 impl SplitBall {
@@ -448,15 +515,14 @@ impl SplitFall {
     /// across and along (m/s).
     ///
     /// Where friction closes, `μ T ≥ 1`, no force brings the ball on, and its way ends before that
-    /// place. True if a part of the way the step looked at was seen to close and to open again.
+    /// place. [`SplitSaid::shut`] says if a part of the way was seen to close and to open again.
     /// [`with_ball`](super::SplitBlock::with_ball) rules that out for a ball that doesn't slide
     /// along the width. One that does takes its friction back while it slows down. The law wasn't
     /// compared there.
     ///
     /// Each part is looked at in four places. A closed stretch so short that it lies between them
     /// isn't seen: the ball passes it, and rubs off less there than it would.
-    #[must_use]
-    pub fn step(&self, ball: &mut SplitBall, push: [Fix128; 3]) -> bool {
+    pub fn step(&self, ball: &mut SplitBall, push: [Fix128; 3]) -> SplitSaid {
         let [down, across, along] = push;
         self.struck_by(
             ball,
@@ -466,14 +532,14 @@ impl SplitFall {
         match ball.at {
             SplitPlace::Off | SplitPlace::Through | SplitPlace::Missed => {
                 self.fly(ball, down, across);
-                return false;
+                return SplitSaid::default();
             }
             SplitPlace::Jammed | SplitPlace::JammedAside => {
                 let motion = square(ball.speed_across) + square(ball.speed_along);
                 ball.lost = ball.lost + self.arms.mass * motion.half();
                 ball.speed_across = Fix128::ZERO;
                 ball.speed_along = Fix128::ZERO;
-                return false;
+                return SplitSaid::default();
             }
             SplitPlace::Free | SplitPlace::In | SplitPlace::Held => {}
         }
@@ -486,7 +552,7 @@ impl SplitFall {
                 ball.rubbed = ball.rubbed + self.arms.mass * motion;
                 ball.speed_along = Fix128::ZERO;
                 ball.speed_down = Fix128::ZERO;
-                return false;
+                return SplitSaid::default();
             }
             ball.at = SplitPlace::In;
         }
@@ -500,7 +566,7 @@ impl SplitFall {
         {
             ball.at = SplitPlace::Missed;
             self.fly(ball, down, Fix128::ZERO);
-            return false;
+            return SplitSaid::default();
         }
         if above && !outside {
             // it got to the touch sideways: what its motion is short of standing still goes into
@@ -531,9 +597,13 @@ impl SplitFall {
             friction: c.friction * share_down,
             struck: !down.is_zero(),
             shut: Cell::new(false),
+            in_full: Cell::new(0),
         };
         way.run(down);
-        let shut = way.shut.get();
+        let said = SplitSaid {
+            shut: way.shut.get(),
+            in_full: way.in_full.get(),
+        };
         ball.store = ball.store + keep;
         if ball.at == SplitPlace::Jammed && !ball.across.is_zero() {
             ball.at = SplitPlace::JammedAside;
@@ -548,7 +618,7 @@ impl SplitFall {
         if inside && !ball.speed_along.is_zero() {
             self.slide(ball, from, share_down, share_along);
         }
-        shut
+        said
     }
 
     /// `v²/2 + g h v/2`, motion for each kilogram as the step counts it.
@@ -622,32 +692,45 @@ impl SplitFall {
             } else {
                 a.swing(ball.down, ball.tip, (to + from).half()).1
             };
-            (a.mass * (way / h - speed)).double() / h + push > zero
+            (a.mass * (way / h - speed)).double() / h + push
         };
         let free = from + h * speed;
         let micro = Fix128::from_ratio(1, 1_000_000);
         let (mut low, mut high) = (free - micro, free + micro);
+        let (mut at_low, mut at_high) = (over(low), over(high));
         for _ in 0..GROWTH / 2 {
-            if !over(low) {
+            if at_low <= zero {
                 break;
             }
-            low = low - (high - low).double();
+            let more = (high - low).double();
+            (high, at_high) = (low, at_low);
+            low = low - more;
+            at_low = over(low);
         }
         for _ in 0..GROWTH / 2 {
-            if over(high) {
+            if at_high > zero {
                 break;
             }
-            high = high + (high - low).double();
+            let more = (high - low).double();
+            (low, at_low) = (high, at_high);
+            high = high + more;
+            at_high = over(high);
         }
-        for _ in 0..ROUNDS + 10 {
-            let to = (low + high).half();
-            if over(to) {
-                high = to;
-            } else {
-                low = to;
+        // counted back from `high`, so that the value falls
+        let ends = [(zero, at_high), (high - low, at_low)];
+        let to = if let Some(back) = close_in(|back| over(high - back), ends, FINE, ROUNDS + 10) {
+            high - back
+        } else {
+            for _ in 0..ROUNDS + 10 {
+                let to = (low + high).half();
+                if over(to) > zero {
+                    high = to;
+                } else {
+                    low = to;
+                }
             }
-        }
-        let to = (low + high).half();
+            (low + high).half()
+        };
         let after = ((to - from) / h).double() - speed;
         let held = a.swing(ball.down, ball.tip, to).0;
         ball.lost = ball.lost + a.mass * (square(speed) - square(after)).half() + before - held;
@@ -872,42 +955,15 @@ impl Substep<'_> {
         if left <= zero && (rise <= zero || under.is_negative()) {
             return false;
         }
-        let paid = |way: Fix128| self.unpaid(&self.up_by(way), left) <= zero;
-        let mut low = if left > zero { zero } else { h * rise };
+        let low = if left > zero { zero } else { h * rise };
         let least = Fix128::from_ratio(1, 1_000_000_000_000);
-        let mut high =
+        let high =
             (h * (rise + under.max(zero).sqrt())).max(least) * Fix128::from_ratio(10_001, 10_000);
-        if left <= zero && !paid(low) {
-            // the push changes along the way: the farthest place that is paid for
-            let part = high / Fix128::from_int(SCAN);
-            let Some(found) = (1..=SCAN)
-                .rev()
-                .map(|i| part * Fix128::from_int(i))
-                .find(|way| paid(*way))
-            else {
-                return false;
-            };
-            low = found;
-        }
-        for _ in 0..GROWTH {
-            if !paid(high) {
-                break;
-            }
-            low = high;
-            high = high + high.half();
-        }
-        for _ in 0..ROUNDS {
-            let way = (low + high).half();
-            if paid(way) {
-                low = way;
-            } else {
-                high = way;
-            }
-        }
-        if low <= zero {
+        let Some(way) = self.way_up(low, high, left) else {
             return false;
-        }
-        let way = self.up_by(low);
+        };
+        #[cfg(all(test, feature = "std"))]
+        super::tally::way_up();
         self.ball.store = full;
         self.take(&way, left);
         self.end();
@@ -941,12 +997,24 @@ impl Substep<'_> {
             near = far;
         }
         if near < far {
-            for _ in 0..ROUNDS {
-                let way = (near + far).half();
-                if lifts(way) {
-                    near = way;
-                } else {
-                    far = way;
+            let over = |way: Fix128| self.pushes(self.ball.down - way).1 - weight;
+            let ends = [(near, over(near)), (far, over(far))];
+            if let Some(mut way) = close_in(over, ends, NEAR, ROUNDS) {
+                // never a place where they still push more
+                let mut more = Fix128::from_raw(0, 1 << 8);
+                while way < far && lifts(way) {
+                    way = way + more;
+                    more = more.double().double();
+                }
+                far = way.min(far);
+            } else {
+                for _ in 0..ROUNDS {
+                    let way = (near + far).half();
+                    if lifts(way) {
+                        near = way;
+                    } else {
+                        far = way;
+                    }
                 }
             }
         }
@@ -1120,8 +1188,7 @@ impl Substep<'_> {
                 self.shut.set(true);
             } else {
                 let give = mu * grip.lean;
-                let rubbed = grip.press.double() * mu * (one + square(grip.lean))
-                    / if down { one - give } else { one + give };
+                let rubbed = grip.press.double() * mu * (one + square(grip.lean)) / (one - give);
                 force = force + rubbed * Fix128::from_ratio(part, 18);
             }
         }
@@ -1146,11 +1213,222 @@ impl Substep<'_> {
         }
     }
 
-    /// The whole way up by `way`, paid for or not.
+    /// The whole way up by `way`, paid for or not. What the arms hold counts at its end only.
     fn up_by(&self, way: Fix128) -> Way {
-        self.places(-way, false)
-            .iter()
-            .fold(self.nowhere(), |at, place| self.go(&at, place))
+        let mut at = self.nowhere();
+        for place in self.places(-way, false).iter() {
+            at.rubbed = at.rubbed + self.rubbed_up(at.down, place);
+            at.down = place;
+        }
+        let grip = self.grip(at.down, at.tip);
+        (at.tip, at.energy) = (grip.tip, grip.energy);
+        at
+    }
+
+    /// What rubs on a part of a way up, summed at three places.
+    fn rubbed_up(&self, from: Fix128, to: Fix128) -> Fix128 {
+        let middle = (from + to).half();
+        let reach = Fix128::from_ratio(3, 5).sqrt() * (from - to).half();
+        let mut force = Fix128::ZERO;
+        for (place, part) in [(middle + reach, 5), (middle, 8), (middle - reach, 5)] {
+            force = force + self.brake_up(place) * Fix128::from_ratio(part, 18);
+        }
+        force * (from - to)
+    }
+
+    /// Friction against a way up at `place`, along the height (N).
+    fn brake_up(&self, place: Fix128) -> Fix128 {
+        let (one, mu) = (Fix128::ONE, self.friction);
+        let grip = self.grip(place, self.ball.tip);
+        grip.press.double() * mu * (one + square(grip.lean)) / (one + mu * grip.lean)
+    }
+
+    /// The way up that takes `count`, looked for from `low` on and first up to `high`. `None` if no
+    /// way is paid for.
+    ///
+    /// A coarse sum, in which each place costs a few looks, says where about the way ends. The full
+    /// sum of [`Self::up_by`] sets the place right and has the last word.
+    fn way_up(&self, low: Fix128, high: Fix128, count: Fix128) -> Option<Way> {
+        let zero = Fix128::ZERO;
+        #[cfg(all(test, feature = "std"))]
+        if super::tally::halves_only() {
+            return self.way_up_in_full(low, high, count);
+        }
+        let mut at = Rise {
+            by: zero,
+            rubbed: zero,
+            owes: -count,
+        };
+        if count <= zero {
+            let start = at;
+            at = self.rise(at, low, count);
+            if !self.is_paid(&at, count) {
+                // the push changes along the way: on from the farthest place that is paid for
+                return self.scan_up(start, high, count);
+            }
+        }
+        self.climb(at, high, count)
+    }
+
+    /// The farthest of [`SCAN`] places up to `high` that is paid for, and the way on from there.
+    ///
+    /// The coarse sum picks the place and the full one is asked where it is close. A place that the
+    /// coarse sum finds too dear by more than that would be missed; none of some thousand scans met
+    /// one, which is no proof.
+    fn scan_up(&self, start: Rise, high: Fix128, count: Fix128) -> Option<Way> {
+        let part = high / Fix128::from_int(SCAN);
+        let mut places = [start; SCAN as usize];
+        let mut at = start;
+        for (place, i) in places.iter_mut().zip(1..) {
+            at = self.rise(at, part * Fix128::from_int(i), count);
+            *place = at;
+        }
+        let at = places.iter().rev().find(|at| self.is_paid(at, count))?;
+        #[cfg(all(test, feature = "std"))]
+        super::tally::scanned();
+        self.climb(*at, at.by + part, count)
+    }
+
+    /// Whether a place on a way up is paid for: by the coarse sum, or by the full one where that is
+    /// close.
+    fn is_paid(&self, at: &Rise, count: Fix128) -> bool {
+        let close =
+            count.abs() / Fix128::from_int(1_000_000) + Fix128::from_ratio(1, 1_000_000_000_000);
+        let owes = if at.owes.abs() <= close {
+            self.unpaid(&self.up_by(at.by), count)
+        } else {
+            at.owes
+        };
+        owes <= Fix128::ZERO
+    }
+
+    /// From a place that is paid for up to the last one that is.
+    fn climb(&self, from: Rise, high: Fix128, count: Fix128) -> Option<Way> {
+        let (mut at, mut high) = (from, high);
+        for _ in 0..GROWTH {
+            for end in self.pieces_up(at.by, high) {
+                let next = self.rise_in_a_piece(at, end, count);
+                if next.owes > Fix128::ZERO {
+                    return match self.end_of_way_up(at, next, count) {
+                        Some(way) => (way.down < self.ball.down).then_some(way),
+                        None => {
+                            #[cfg(all(test, feature = "std"))]
+                            super::tally::searched_in_full();
+                            self.in_full.set(self.in_full.get() + 1);
+                            self.way_up_in_full(from.by, next.by, count)
+                        }
+                    };
+                }
+                at = next;
+            }
+            high = high + high.half();
+        }
+        None
+    }
+
+    /// The ends of the pieces of the edge between two places on a way up, and the second of them.
+    fn pieces_up(&self, from: Fix128, to: Fix128) -> impl Iterator<Item = Fix128> {
+        let down = self.ball.down;
+        self.edge
+            .joints
+            .into_iter()
+            .rev()
+            .map(move |joint| down - joint)
+            .filter(move |by| from < *by && *by < to)
+            .chain([to])
+    }
+
+    fn rise(&self, from: Rise, to: Fix128, count: Fix128) -> Rise {
+        self.pieces_up(from.by, to)
+            .fold(from, |at, end| self.rise_in_a_piece(at, end, count))
+    }
+
+    /// On to a place on the same piece of the edge, the rubbing summed at two places.
+    fn rise_in_a_piece(&self, from: Rise, to: Fix128, count: Fix128) -> Rise {
+        let long = to - from.by;
+        let middle = self.ball.down - (from.by + to).half();
+        let reach = long * Fix128::from_ratio(1, 12).sqrt();
+        let force = (self.brake_up(middle + reach) + self.brake_up(middle - reach)).half();
+        let rubbed = from.rubbed + force * long;
+        let down = self.ball.down - to;
+        let grip = self.grip(down, self.ball.tip);
+        let way = Way {
+            down,
+            tip: grip.tip,
+            energy: grip.energy,
+            rubbed,
+            barred: None,
+        };
+        Rise {
+            by: to,
+            rubbed,
+            owes: self.unpaid(&way, count),
+        }
+    }
+
+    /// Where a way up ends between two places, the second of which isn't paid for. `None` if the
+    /// full sum doesn't settle there.
+    fn end_of_way_up(&self, from: Rise, past: Rise, count: Fix128) -> Option<Way> {
+        let zero = Fix128::ZERO;
+        #[cfg(all(test, feature = "std"))]
+        if super::tally::uncorrected() {
+            return None;
+        }
+        let (mass, h) = (self.fall.arms.mass, self.fall.substep);
+        let long = past.by - from.by;
+        let owes = |back: Fix128| self.rise_in_a_piece(from, past.by - back, count).owes;
+        // counted back from `past`, so that the value falls
+        let ends = [(zero, past.owes), (long, from.owes.min(zero))];
+        let near = long / Fix128::from_int(4096);
+        let mut by = close_in(owes, ends, near, ROUNDS).map_or(from.by, |back| past.by - back);
+        let room = long / Fix128::from_int(16);
+        for _ in 0..CORRECTIONS {
+            let way = self.up_by(by);
+            let owes = self.unpaid(&way, count);
+            // what a little more way takes
+            let slope = by / square(h) + self.fall.gravity.half() - self.pushes(way.down).1 / mass;
+            if owes <= zero && (slope <= zero || -owes <= slope * FINE) {
+                return Some(way);
+            }
+            if slope <= zero {
+                return None;
+            }
+            // into the middle of what is near enough
+            by = by - owes / slope - FINE.half();
+            if by.is_negative() || by < from.by - room || by > past.by + room {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// [`Self::way_up`] with every place asked by the full sum.
+    fn way_up_in_full(&self, low: Fix128, high: Fix128, count: Fix128) -> Option<Way> {
+        let zero = Fix128::ZERO;
+        let look = |by: Fix128| {
+            let way = self.up_by(by);
+            (way, self.unpaid(&way, count))
+        };
+        let mut high = high;
+        let mut low = (low, look(low).1);
+        if low.1 > zero {
+            let part = high / Fix128::from_int(SCAN);
+            low = (1..=SCAN)
+                .rev()
+                .map(|i| part * Fix128::from_int(i))
+                .map(|by| (by, look(by).1))
+                .find(|(_, owes)| *owes <= zero)?;
+        }
+        let mut owed = look(high).1;
+        for _ in 0..GROWTH {
+            if owed > zero {
+                break;
+            }
+            low = (high, owed);
+            high = high + high.half();
+            owed = look(high).1;
+        }
+        last_way_up(low, (high, owed), look)
     }
 
     /// What a way takes more than `count`, for each kilogram.

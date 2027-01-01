@@ -6,7 +6,7 @@
 //! | the place of contact | a walk down the block's own edge to where it leans as the ball does, and 64 halvings |
 //! | friction that closes inside a way | the scene of a separate program, past the line that refuses it |
 //! | the end of a way that friction closes | made-up ways: before every closed place that was met |
-//! | a whole drop | the same step with every search halving alone |
+//! | a whole drop, a ball thrown up | the same step with every search halving alone and every place of the scan asked in full |
 //! | `close_in` by itself | roots written down here, a flat stretch of zeros, a far too steep end |
 //! | the looks it takes | never more than halving alone would: 64, 60 and 50 |
 
@@ -17,10 +17,11 @@
 
 use super::fall::{end_of_way, Way};
 use super::{
-    close_in, spread, SplitArms, SplitBall, SplitBlock, SplitBlockConfig, SplitBlockError,
-    SplitFall, SplitPlace,
+    close_in, looks_paid, spread, SplitArms, SplitBall, SplitBlock, SplitBlockConfig,
+    SplitBlockError, SplitBlockParticipant, SplitFall, SplitPlace,
 };
-use crate::math::Fix128;
+use crate::math::{Fix128, Vec3Fix};
+use crate::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 use core::cell::{Cell, RefCell};
 
 /// What the searches of this thread took, by their most rounds.
@@ -42,6 +43,7 @@ pub(super) mod tally {
         pub contact: Took,
         pub way: Took,
         pub crack: Took,
+        pub side: Took,
         pub asked_back: u32,
         /// Ends of a way found by halving alone: friction closes there.
         pub halved_alone: u32,
@@ -50,11 +52,19 @@ pub(super) mod tally {
         this_back: u32,
         /// Times no way up was left that is paid for.
         pub no_way: u32,
+        /// Ways up with a full store, and those whose place came from the scan.
+        pub ways_up: u32,
+        pub scans: u32,
+        /// Ways up whose end the full search had to find.
+        pub in_full: u32,
+        /// Places of contact looked for, by either way of looking.
+        pub searches: u32,
     }
 
     std::thread_local! {
         static TALLY: RefCell<Tally> = RefCell::new(Tally::default());
         static HALVES_ONLY: Cell<bool> = const { Cell::new(false) };
+        static UNCORRECTED: Cell<bool> = const { Cell::new(false) };
     }
 
     /// Whether every search is to halve alone, as the reference.
@@ -66,12 +76,27 @@ pub(super) mod tally {
         HALVES_ONLY.set(only);
     }
 
+    /// Whether the end of a way up is never set right, so that the full search has to find it.
+    pub fn uncorrected() -> bool {
+        UNCORRECTED.get()
+    }
+
+    pub fn leave_uncorrected(leave: bool) {
+        UNCORRECTED.set(leave);
+    }
+
+    /// The full search for the end of a way up, which the normal step isn't seen to need.
+    pub fn searched_in_full() {
+        TALLY.with_borrow_mut(|t| t.in_full += 1);
+    }
+
     pub fn note(rounds: u32, looks: u32, halvings: u32, fell_back: bool) {
         TALLY.with_borrow_mut(|t| {
             let took = match rounds {
                 64 => &mut t.contact,
                 60 => &mut t.way,
                 50 => &mut t.crack,
+                70 => &mut t.side,
                 _ => return,
             };
             took.asked += 1;
@@ -94,6 +119,18 @@ pub(super) mod tally {
         TALLY.with_borrow_mut(|t| t.halved_alone += 1);
     }
 
+    pub fn searched() {
+        TALLY.with_borrow_mut(|t| t.searches += 1);
+    }
+
+    pub fn way_up() {
+        TALLY.with_borrow_mut(|t| t.ways_up += 1);
+    }
+
+    pub fn scanned() {
+        TALLY.with_borrow_mut(|t| t.scans += 1);
+    }
+
     pub fn no_way_left() {
         TALLY.with_borrow_mut(|t| t.no_way += 1);
     }
@@ -110,6 +147,15 @@ pub(super) mod tally {
     pub fn take() -> Tally {
         TALLY.with_borrow_mut(core::mem::take)
     }
+}
+
+fn now() -> std::time::Instant {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "timing harness: this prints how long the fallback takes; nothing it steps reads the clock"
+    )]
+    let t = std::time::Instant::now();
+    t
 }
 
 fn ratio(a: i64, b: i64) -> Fix128 {
@@ -506,7 +552,7 @@ fn the_looks_of_a_drop_stay_under_those_of_halving() {
                 let height = speed * speed / (g + g);
                 let mut ball = fall.start(arms.first_touch() - height, Fix128::ZERO);
                 for _ in 0..90 * substeps {
-                    assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+                    assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
                 }
             }
         }
@@ -590,10 +636,10 @@ fn twice(arms: &SplitArms, substeps: i64, above: Fix128, speed: Fix128, apart: &
     for n in 0..60 * substeps {
         let mut halved = ball;
         tally::halve_only(true);
-        let way = fall.step(&mut halved, [Fix128::ZERO; 3]);
+        let way = fall.step(&mut halved, [Fix128::ZERO; 3]).shut;
         assert!(!way, "substep {n}");
         tally::halve_only(false);
-        let way = fall.step(&mut ball, [Fix128::ZERO; 3]);
+        let way = fall.step(&mut ball, [Fix128::ZERO; 3]).shut;
         assert!(!way, "substep {n}");
         assert_eq!(ball.at, halved.at, "substep {n}");
         for (a, b) in numbers(&ball).into_iter().zip(numbers(&halved)) {
@@ -628,6 +674,275 @@ fn a_drop_goes_as_with_halving_alone() {
     );
     assert_eq!(compared, 4 * (240 + 480) * 12);
     assert!(apart < ratio(1, 10_000_000_000), "{apart:?}");
+}
+
+/// oracle: the same step with every search halving alone and every place of the scan asked in full.
+/// Blocks that throw the ball up: little friction, and the one whose notch is met on its face first.
+/// Every third ball is pushed up on its way, and every third sideways. Each step is taken a third
+/// time with the end of a way up never set right, which is the one way into the full search.
+#[test]
+fn a_way_up_ends_where_halving_and_the_whole_scan_find_it() {
+    let g = ratio(981, 100);
+    let mut dice = Dice(20_270_103);
+    let (mut compared, mut blocks, mut apart) = (0_u32, 0_u32, Fix128::ZERO);
+    let (mut ways_up, mut scans, mut most, mut most_halved) = (0_u32, 0_u32, 0_u32, 0_u32);
+    let (mut sides, mut in_full) = (0, 0);
+    let mut slowest = (0.0_f64, 0.0_f64);
+    while blocks < 60 {
+        let substeps = [4, 5, 6, 8][blocks as usize % 4];
+        let arm = dice.roll(4000, 20_000);
+        let notch = dice.roll(1000, arm * 19 / 20);
+        let notch_depth = notch * dice.roll(30, 250) / 100;
+        let config = SplitBlockConfig {
+            arm: ratio(arm, 1_000_000),
+            notch: ratio(notch, 1_000_000),
+            notch_depth: ratio(notch_depth, 1_000_000),
+            cut: ratio(notch_depth + arm * dice.roll(6, 15), 1_000_000),
+            height: Fix128::ONE,
+            stiffness: Fix128::from_int(dice.roll(1, 70) * 1_000_000_000),
+            toughness: Fix128::from_int(dice.roll(50, 2000)),
+            ..usual(ratio(dice.roll(0, 150), 1000))
+        };
+        let radius = ratio(notch * dice.roll(105, 300) / 100, 1_000_000);
+        let (grams, throw) = (dice.roll(5, 500), dice.roll(0, 2500));
+        let (config, grams, throw, radius) = if blocks < 4 {
+            let face_first = SplitBlockConfig {
+                arm: ratio(14, 1000),
+                height: ratio(36, 100),
+                notch: ratio(132, 10_000),
+                notch_depth: ratio(6, 1000),
+                cut: ratio(11, 100),
+                ..usual(ratio(1, 10))
+            };
+            (face_first, 208, 1700, ratio(185, 10_000))
+        } else {
+            (config, grams, throw, radius)
+        };
+        let Ok(arms) =
+            SplitBlock::new(&config).and_then(|b| b.with_ball(ratio(grams, 1000), radius))
+        else {
+            continue;
+        };
+        blocks += 1;
+        let fall = SplitFall::new(&arms, g, ratio(1, 60) / Fix128::from_int(substeps))
+            .expect("a short substep");
+        let mut ball = fall.start(arms.first_touch() - ratio(1, 200), ratio(throw, 1000));
+        for frame in 0..30 {
+            let (mut asked, mut asked_halved) = (0, 0);
+            let (mut slow, mut usual_time) = (0.0_f64, 0.0_f64);
+            for n in 0..substeps {
+                let push = match blocks % 3 {
+                    0 if n == 0 && frame % 10 == 3 => [-ratio(3, 2), Fix128::ZERO, Fix128::ZERO],
+                    1 if n == 0 && frame == 3 => [Fix128::ZERO, ratio(1, 20), Fix128::ZERO],
+                    _ => [Fix128::ZERO; 3],
+                };
+                let mut halved = ball;
+                let _ = tally::take();
+                tally::halve_only(true);
+                let shut = fall.step(&mut halved, push).shut;
+                tally::halve_only(false);
+                asked_halved += tally::take().searches;
+                let mut full = ball;
+                tally::leave_uncorrected(true);
+                let started = now();
+                let said = fall.step(&mut full, push);
+                slow += (now() - started).as_secs_f64();
+                assert_eq!(said.shut, shut);
+                tally::leave_uncorrected(false);
+                let searched = tally::take();
+                in_full += searched.in_full;
+                assert_eq!(said.in_full, searched.in_full);
+                let started = now();
+                let said = fall.step(&mut ball, push);
+                usual_time += (now() - started).as_secs_f64();
+                assert_eq!((said.shut, said.in_full), (shut, 0));
+                let took = tally::take();
+                assert_eq!(took.in_full, 0, "{took:?}");
+                // an end at the start of the way is searched for too and is no way up
+                assert!(searched.in_full >= took.ways_up, "{searched:?}");
+                let fell_back = [took.contact, took.way, took.side].map(|t| t.fell_back);
+                assert_eq!(fell_back, [0; 3], "{took:?}");
+                sides += took.side.asked;
+                asked += took.searches;
+                ways_up += took.ways_up;
+                scans += took.scans;
+                for (way, other) in [("halved", &halved), ("in full", &full)] {
+                    let what = format!("block {blocks}, frame {frame}, {way}");
+                    assert_eq!(ball.at, other.at, "{what}");
+                    for (a, b) in numbers(&ball).into_iter().zip(numbers(other)) {
+                        let off = (a - b).abs();
+                        assert!(off < ratio(1, 10_000_000_000), "{what}: {a:?}, not {b:?}");
+                        apart = apart.max(off);
+                        compared += 1;
+                    }
+                }
+            }
+            most = most.max(asked);
+            slowest = (slowest.0.max(slow), slowest.1.max(usual_time));
+            most_halved = most_halved.max(asked_halved);
+        }
+    }
+    println!(
+        "ways up {ways_up}, in full {in_full}, scans {scans}, places sideways {sides}, compared \
+         {compared}, {:e} apart at most, looks in a frame {most} at most, with halving {most_halved}",
+        apart.to_f64()
+    );
+    println!(
+        "slowest frame with every end searched in full {:.3} ms, as usual {:.3} ms",
+        slowest.0 * 1000.0,
+        slowest.1 * 1000.0
+    );
+    assert_eq!(compared, 2 * 15 * (4 + 5 + 6 + 8) * 30 * 12);
+    assert!(ways_up > 100 && scans > 20 && sides > 1000);
+    assert!(in_full >= ways_up, "{in_full}, {ways_up}");
+    assert!(most * 4 < most_halved, "{most}, {most_halved}");
+}
+
+/// A block in a world tells how often the long search had to find an end, and a load doesn't make it
+/// forget. Never in the usual run of the same throw.
+#[test]
+fn a_resident_tells_how_often_it_searched_in_full() {
+    let config = SplitBlockConfig {
+        arm: ratio(14, 1000),
+        height: ratio(36, 100),
+        notch: ratio(132, 10_000),
+        notch_depth: ratio(6, 1000),
+        cut: ratio(11, 100),
+        ..usual(ratio(1, 10))
+    };
+    let arms = with_ball(&config, ratio(185, 10_000)).expect("within limits");
+    let place = Vec3Fix::new(
+        Fix128::ZERO,
+        ratio(1, 200) - arms.first_touch(),
+        Fix128::ZERO,
+    );
+    for forced in [false, true] {
+        let mut world = PhysicsWorld::new(PhysicsConfig {
+            substeps: 8,
+            gravity: Vec3Fix::new(Fix128::ZERO, -ratio(981, 100), Fix128::ZERO),
+            ..PhysicsConfig::default()
+        });
+        let mut body = RigidBody::new_dynamic(place, arms.mass());
+        body.velocity = Vec3Fix::new(Fix128::ZERO, -ratio(17, 10), Fix128::ZERO);
+        let index = world.add_body_with_radius(body, arms.radius());
+        let id = world.body_stable_id(index).expect("an id");
+        let mut resident = SplitBlockParticipant::new(&config, Vec3Fix::ZERO).expect("in limits");
+        resident
+            .add_ball(id, arms.mass(), arms.radius(), place)
+            .expect("within limits");
+        world.add_participant_typed(resident).expect("register");
+        let _ = tally::take();
+        tally::leave_uncorrected(forced);
+        for _ in 0..30 {
+            world.step(ratio(1, 60)).expect("a step that is taken");
+        }
+        tally::leave_uncorrected(false);
+        let took = tally::take();
+        let told = |world: &mut PhysicsWorld| {
+            world
+                .with_participant_mut::<SplitBlockParticipant, _>(0, |b| b.searched_in_full())
+                .expect("the block")
+        };
+        println!(
+            "forced {forced}: {} ways up, {} in full",
+            took.ways_up, took.in_full
+        );
+        assert!(took.ways_up > 0);
+        if forced {
+            assert!(took.in_full >= took.ways_up);
+        } else {
+            assert_eq!(took.in_full, 0);
+        }
+        assert_eq!(told(&mut world), u64::from(took.in_full));
+        let saved = world.snapshot_world();
+        world.restore_world(&saved).expect("its own state");
+        assert_eq!(told(&mut world), u64::from(took.in_full));
+    }
+}
+
+/// What a frame is charged for covers every frame of a list: the usual block and random ones, a ball
+/// that is thrown, pushed, set down by hand, both, off the middle, and sliding along. The list shows
+/// the largest it found and no bound: a rarer frame may take more.
+#[test]
+fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
+    let (g, zero) = (ratio(981, 100), Fix128::ZERO);
+    let mut dice = Dice(20_270_104);
+    for substeps in [4, 5, 6, 8] {
+        let paid = looks_paid(usize::try_from(substeps).expect("a few"));
+        let (mut blocks, mut frames, mut most, mut in_full) = (0, 0, 0, 0);
+        let mut of_kind = [0_u32; 6];
+        while blocks < 60 {
+            let page = blocks % 2 == 0;
+            let kind = blocks / 2 % 6;
+            let arm = dice.roll(4000, 20_000);
+            let notch = dice.roll(1000, arm * 19 / 20);
+            let notch_depth = notch * dice.roll(30, 250) / 100;
+            let (config, radius, grams) = if page {
+                let config = usual(ratio(dice.roll(200, 260), 1000));
+                (config, ratio(185, 10_000), 208)
+            } else {
+                let config = SplitBlockConfig {
+                    arm: ratio(arm, 1_000_000),
+                    notch: ratio(notch, 1_000_000),
+                    notch_depth: ratio(notch_depth, 1_000_000),
+                    cut: ratio(notch_depth + arm * dice.roll(6, 15), 1_000_000),
+                    height: Fix128::ONE,
+                    stiffness: Fix128::from_int(dice.roll(1, 70) * 1_000_000_000),
+                    toughness: Fix128::from_int(dice.roll(50, 2000)),
+                    ..usual(ratio(dice.roll(0, 300), 1000))
+                };
+                let radius = ratio(notch * dice.roll(105, 300) / 100, 1_000_000);
+                (config, radius, dice.roll(5, 500))
+            };
+            let (throw, deep) = (ratio(dice.roll(0, 3000), 1000), dice.roll(5, 60));
+            let Ok(arms) =
+                SplitBlock::new(&config).and_then(|b| b.with_ball(ratio(grams, 1000), radius))
+            else {
+                continue;
+            };
+            let h = ratio(1, 60) / Fix128::from_int(substeps);
+            let fall = SplitFall::new(&arms, g, h).expect("a short substep");
+            let mut ball = fall.start(arms.first_touch() - ratio(1, 50), throw);
+            if kind == 2 || kind == 3 {
+                let Some(put) = fall.put(arms.first_touch() + ratio(deep, 1000)) else {
+                    continue;
+                };
+                ball = put;
+            } else if kind == 4 {
+                ball.across = config.notch * ratio(dice.roll(-50, 50), 100);
+            } else if kind == 5 {
+                ball.speed_along = ratio(dice.roll(1, 30), 10);
+            }
+            blocks += 1;
+            for frame in 0..40 {
+                let _ = tally::take();
+                for n in 0..substeps {
+                    let pushed = (kind == 1 || kind == 3) && n == 0 && frame % 10 == 4;
+                    let push = if pushed {
+                        -ratio(dice.roll(1, 30), 10)
+                    } else {
+                        zero
+                    };
+                    let _ = fall.step(&mut ball, [push, zero, zero]);
+                }
+                let took = tally::take();
+                of_kind[kind] = of_kind[kind].max(took.searches);
+                most = most.max(took.searches);
+                in_full += took.in_full;
+                frames += 1;
+            }
+        }
+        println!(
+            "{substeps} substeps: {most} looks at most over {frames} frames, {paid} paid, {in_full} \
+             ends searched in full, thrown, pushed, by hand, both, off the middle, along {of_kind:?}"
+        );
+        assert_eq!(frames, 2400);
+        assert!(of_kind.iter().all(|n| *n > 50), "{of_kind:?}");
+        assert!(
+            usize::try_from(most).expect("a count") <= paid,
+            "{most} looks, {paid} paid"
+        );
+    }
 }
 
 /// Where friction closes, a way ends at a jump, and what rubs there grows without bound: closing in
@@ -672,7 +987,7 @@ fn a_way_that_ends_where_friction_closes_is_halved() {
         let fall = SplitFall::new(&arms, g, ratio(1, 240)).expect("a short substep");
         let mut ball = fall.start(arms.first_touch() - ratio(4, 1000), ratio(speed, 1000));
         for _ in 0..40 {
-            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
         }
         ends += tally::take().halved_alone;
         compared += twice(&arms, 4, ratio(4, 1000), ratio(speed, 1000), &mut apart);
@@ -711,55 +1026,52 @@ fn a_taken_block_comes_to_a_closed_end_by_sliding_along_the_width() {
         let mut ball = fall.start(arms.first_touch() - ratio(2, 1000), Fix128::ONE);
         ball.speed_along = Fix128::from_int(along);
         for _ in 0..40 {
-            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
         }
         let took = tally::take();
         assert!(took.halved_alone > 0, "{along} m/s: {took:?}");
     }
 }
 
-/// A block whose friction closes only deeper down than the first touch is refused. With that
-/// friction put in all the same, the way is shut inside a part of it: the ball stops there, its heat
-/// doesn't fall and the step says so. In a separate program of the same step that is the fourth
-/// substep, and the ball stays at 29.69 mm; without the rule it ran through to 33.36 mm and on.
+/// A block inside every other limit whose friction closes only deeper down than the first touch is
+/// refused. With that friction put in all the same, the way is shut inside a part of it: the ball
+/// stops there, its heat doesn't fall and the step says so. In a separate program of the same step
+/// that is the second substep, and the ball stays at 1.50 mm; without the rule it is at 163 mm after
+/// twelve.
 #[test]
 fn friction_that_closes_inside_a_way_stops_the_ball() {
     let of = |friction| SplitBlockConfig {
-        arm: ratio(101_277_068, 10_000_000_000),
-        width: ratio(47_034_050, 10_000_000_000),
-        height: ratio(9, 10),
-        notch: ratio(195_463_615, 10_000_000_000),
-        notch_depth: ratio(400_906_688, 10_000_000_000),
-        cut: ratio(3_884_183_828, 10_000_000_000),
-        stiffness: Fix128::from_int(929_318_069),
-        toughness: ratio(5_319_369, 10_000),
+        arm: ratio(1062, 100_000),
+        width: ratio(9669, 1_000_000),
+        height: ratio(3277, 10_000),
+        notch: ratio(6723, 1_000_000),
+        notch_depth: ratio(7546, 1_000_000),
+        cut: ratio(1655, 10_000),
+        stiffness: Fix128::from_int(549_800_000),
+        toughness: ratio(2579, 10),
         ..usual(friction)
     };
     let ball_of = |friction| {
-        SplitBlock::new(&of(friction)).and_then(|block| {
-            block.with_ball(
-                ratio(23_005_762, 10_000_000),
-                ratio(209_206_738, 10_000_000_000),
-            )
-        })
+        SplitBlock::new(&of(friction))
+            .and_then(|block| block.with_ball(ratio(4146, 1000), ratio(8635, 1_000_000)))
     };
-    let friction = ratio(17_723_442, 10_000_000);
+    let friction = ratio(1056, 1000);
     assert_eq!(ball_of(friction).err(), Some(SplitBlockError::Closing));
     let arms = with_friction(ball_of(Fix128::ZERO).expect("without friction"), friction);
     let fall = SplitFall::new(&arms, ratio(981, 100), ratio(1, 240)).expect("a short substep");
-    let mut ball = fall.start(arms.first_touch() - ratio(1, 100), Fix128::from_int(3));
+    let mut ball = fall.start(arms.first_touch() - ratio(1, 100), ratio(384, 100));
     let total = fall.total(&ball);
     for n in 1..=12 {
         let before = ball.rubbed;
         assert_eq!(
-            fall.step(&mut ball, [Fix128::ZERO; 3]),
-            n == 4,
+            fall.step(&mut ball, [Fix128::ZERO; 3]).shut,
+            n == 2,
             "substep {n}"
         );
         assert!(ball.rubbed >= before, "substep {n}");
     }
     assert!(
-        (ball.down - ratio(2969, 100_000)).abs() < ratio(1, 100_000),
+        (ball.down - ratio(1_500_133, 1_000_000_000)).abs() < ratio(1, 100_000_000),
         "{ball:?}"
     );
     assert!((fall.total(&ball) - total).abs() < ratio(1, 1_000_000_000_000));
@@ -943,7 +1255,11 @@ fn a_weak_push_that_leaves_no_way_up_ends_in_standing_still() {
         let (before, total) = (ball, fall.total(&ball));
         let _ = tally::take();
         let push = -(g * h).half();
-        assert!(!fall.step(&mut ball, [push, Fix128::ZERO, Fix128::ZERO]));
+        assert!(
+            !fall
+                .step(&mut ball, [push, Fix128::ZERO, Fix128::ZERO])
+                .shut
+        );
         assert!((fall.total(&ball) - total).abs() < ratio(1, 1_000_000_000_000));
         if full {
             assert_eq!(tally::take().no_way, 0);

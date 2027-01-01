@@ -167,7 +167,7 @@ impl Scene {
         let push = self.pushes.iter().find(|p| p.0 == self.done);
         let push = push.map_or(Fix128::ZERO, |p| fix(p.1));
         let push = [push, Fix128::ZERO, Fix128::ZERO];
-        let way = self.fall.step(&mut self.ball, push);
+        let way = self.fall.step(&mut self.ball, push).shut;
         assert!(!way, "{}, substep {}: shut in", self.name, self.done);
         self.done += 1;
     }
@@ -239,7 +239,7 @@ fn a_ball_that_turns_in_the_air_falls_its_free_way() {
                 let speed = (fix(g) * h).half();
                 let speed = Fix128::from_raw(0, 1) * Fix128::from_int(last) - speed;
                 let mut ball = fall.start(fix(-0.1), speed);
-                assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+                assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
                 // a free ball goes h (v + g h), here g h² / 2
                 let h = h.to_f64();
                 let want = g * h * h / 2.0;
@@ -266,7 +266,7 @@ fn a_very_fast_ball_above_the_block_isnt_slowed() {
         for speed in [1.0e3, 1.0e6, 2.0e7, 1.0e8, -1.0e3, -2.0e7, -1.0e8] {
             let from = Fix128::from_int(-10_000_000);
             let mut ball = fall.start(from, fix(speed));
-            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
             let (way, pace) = (ball.down - from, ball.speed_down);
             let after = fix(speed) + fix(9.81) * h;
             // the root of v² is right to its last place, which h then makes smaller
@@ -335,7 +335,7 @@ fn a_straight_ball_stays_straight() {
         let fall = SplitFall::new(&usual(), fix(9.81), substep(a_frame)).unwrap();
         let mut ball = fall.start(fix(-0.02), fix(1.7));
         for _ in 0..30 * a_frame {
-            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
             let sideways = [ball.across, ball.along, ball.speed_across, ball.speed_along];
             assert_eq!(sideways, [Fix128::ZERO; 4]);
         }
@@ -349,7 +349,10 @@ fn a_straight_ball_stays_straight() {
 /// is seen to close and to open again, a scene's rows are those of the step as it was compared. With
 /// one they follow the rule that the first closed place bars the way, and a line with `!` has what
 /// the step without that rule gives in the first substep that differs. The last word of a scene line
-/// are the substeps with such a part.
+/// are the substeps with such a part. The shares of friction at the first touch take the lean at the
+/// touch itself. Read a picometre further down, 412 of the figures are off by more than the bound.
+/// Without the rule it is chance which halving meets the closed part, so which scenes have such a line
+/// changes with the last figures; where there is one, the rule moves a figure by 0.18 or more.
 const SHUT: &str = include_str!("data/split_fall_shut.tsv");
 
 /// oracle: both directions. Where the step says nothing it gives the compared figures, and where it
@@ -390,7 +393,7 @@ fn a_ball_shut_in_on_the_way_stops_there_and_it_is_said() {
         let scene = scene.as_mut().expect("a scene before its rows");
         let at: u32 = words[0].parse().unwrap();
         let (name, before) = (&scene.name, scene.ball.rubbed);
-        let said = scene.fall.step(&mut scene.ball, [Fix128::ZERO; 3]);
+        let said = scene.fall.step(&mut scene.ball, [Fix128::ZERO; 3]).shut;
         if said != marks.contains(&at) {
             red.push(format!("{name}, substep {at}: shut in {said}"));
         }

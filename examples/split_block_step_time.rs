@@ -1,6 +1,6 @@
 //! Time of a ball that splits a block (`split_block::SplitFall`): the slowest frame of each of 75
 //! drops over frictions and throws, at 4, 5, 6 and 8 substeps a frame, by the step alone and as a
-//! resident of a world, a drop that meets the notch's face first, and the time of one look at where
+//! resident of a world, balls that are thrown up or that others touch, and the time of one look at where
 //! the ball touches.
 //!
 //! Run: `cargo run --release --example split_block_step_time`
@@ -140,26 +140,69 @@ fn in_a_world(substeps: i64) {
     times.show(&format!("{substeps} substeps, in a world"));
 }
 
-/// A drop on the face first, with the crack moving from the touch on and with one that rests.
-fn on_the_face_first(substeps: i64) {
+/// A block that throws the ball up in every substep at 8 of them: of 2800 random ones in a separate
+/// program of the same step it asked for the most places of contact, before ways up were summed
+/// coarsely first.
+fn thrown_up_every_time() -> SplitArms {
     let ratio = Fix128::from_ratio;
-    for (what, cut) in [("moves", ratio(11, 100)), ("rests", ratio(25, 100))] {
-        let arms = face_first(cut);
+    SplitBlock::new(&SplitBlockConfig {
+        arm: ratio(1891, 100_000),
+        width: ratio(1505, 100_000),
+        height: ratio(4397, 10_000),
+        notch: ratio(399, 100_000),
+        notch_depth: ratio(3651, 1_000_000),
+        cut: ratio(2839, 10_000),
+        stiffness: Fix128::from_int(1_413_000_000),
+        toughness: ratio(9883, 10),
+        ..block(ratio(1181, 100_000))
+    })
+    .and_then(|block| block.with_ball(ratio(2256, 10_000), ratio(1757, 100_000)))
+    .expect("the block is within its limits")
+}
+
+/// Blocks that throw the ball up: one met on its face first, with the crack moving from the touch on
+/// and with one that rests, and one of a list.
+fn thrown_up(substeps: i64) {
+    let ratio = Fix128::from_ratio;
+    let (above, throw) = (ratio(1, 50), ratio(17, 10));
+    for (what, arms, above, throw) in [
+        (
+            "face first, the crack moves",
+            face_first(ratio(11, 100)),
+            above,
+            throw,
+        ),
+        (
+            "face first, the crack rests",
+            face_first(ratio(25, 100)),
+            above,
+            throw,
+        ),
+        (
+            "up in every substep",
+            thrown_up_every_time(),
+            ratio(152, 10_000),
+            ratio(259, 100),
+        ),
+    ] {
         let h = ratio(1, 60) / Fix128::from_int(substeps);
         let fall = SplitFall::new(&arms, ratio(981, 100), h).expect("the substep is short enough");
+        let mut in_full = 0;
         let mut times = Times {
             slowest: Vec::new(),
             rest: Vec::new(),
         };
         // the same drop 15 times over, as one has a single slowest frame
         for _ in 0..15 {
-            let mut ball = fall.start(arms.first_touch() - ratio(1, 50), ratio(17, 10));
+            let mut ball = fall.start(arms.first_touch() - above, throw);
             let mut most = 0.0_f64;
             for _ in 0..60 {
                 let held = ball.at == SplitPlace::Held;
                 let start = now();
                 for _ in 0..substeps {
-                    assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
+                    let said = fall.step(&mut ball, [Fix128::ZERO; 3]);
+                    assert!(!said.shut);
+                    in_full += said.in_full;
                 }
                 let took = ms(start);
                 if held {
@@ -171,7 +214,60 @@ fn on_the_face_first(substeps: i64) {
             times.slowest.push(most);
         }
         times.show(&format!(
-            "{substeps} substeps, face first, the crack {what}"
+            "{substeps} substeps, {what}, {in_full} ends searched in full"
+        ));
+    }
+}
+
+/// The page's block with a ball that others touch: set down in the notch by hand, pushed up in
+/// flight, both, and off the middle, which asks for the most places of contact.
+fn touched(substeps: i64) {
+    let ratio = Fix128::from_ratio;
+    let zero = Fix128::ZERO;
+    let h = ratio(1, 60) / Fix128::from_int(substeps);
+    for (what, by_hand, up, aside) in [
+        ("set down by hand", true, zero, zero),
+        ("pushed up", false, ratio(3, 2), zero),
+        ("set down by hand, pushed up", true, ratio(3, 2), zero),
+        ("off the middle", false, zero, ratio(1432, 1_000_000)),
+    ] {
+        let mut in_full = 0;
+        let mut times = Times {
+            slowest: Vec::new(),
+            rest: Vec::new(),
+        };
+        for friction in 0..5 {
+            let arms = on_a_ball(&block(ratio(200 + 15 * friction, 1000)));
+            let fall =
+                SplitFall::new(&arms, ratio(981, 100), h).expect("the substep is short enough");
+            for deep in 1..=5 {
+                let mut ball = if by_hand {
+                    fall.put(arms.first_touch() + ratio(deep, 100))
+                        .expect("the block bears it")
+                } else {
+                    fall.start(arms.first_touch() - ratio(deep, 100), ratio(185, 100))
+                };
+                ball.across = aside;
+                let mut most = 0.0_f64;
+                for frame in 0..60 {
+                    let held = ball.at == SplitPlace::Held;
+                    let start = now();
+                    for n in 0..substeps {
+                        let by = if n == 0 && frame % 10 == 4 { up } else { zero };
+                        in_full += fall.step(&mut ball, [-by, zero, zero]).in_full;
+                    }
+                    let took = ms(start);
+                    if held {
+                        times.rest.push(took);
+                    } else {
+                        most = most.max(took);
+                    }
+                }
+                times.slowest.push(most);
+            }
+        }
+        times.show(&format!(
+            "{substeps} substeps, {what}, {in_full} ends searched in full"
         ));
     }
 }
@@ -198,7 +294,7 @@ fn main() {
                     let held = ball.at == SplitPlace::Held;
                     let start = now();
                     for _ in 0..substeps {
-                        shut += usize::from(fall.step(&mut ball, [Fix128::ZERO; 3]));
+                        shut += usize::from(fall.step(&mut ball, [Fix128::ZERO; 3]).shut);
                     }
                     let took = ms(start);
                     if held {
@@ -228,7 +324,8 @@ fn main() {
         );
     }
     for substeps in [4, 5, 6, 8] {
-        on_the_face_first(substeps);
+        thrown_up(substeps);
+        touched(substeps);
         in_a_world(substeps);
     }
     let arms = on_a_ball(&block(ratio(24, 100)));

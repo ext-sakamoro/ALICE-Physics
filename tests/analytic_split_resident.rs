@@ -277,7 +277,7 @@ fn a_drop_in_a_world_is_the_drop_of_the_step_alone() {
             for frame in 0..90 {
                 s.step();
                 for _ in 0..substeps {
-                    assert!(!fall.step(&mut alone, [Fix128::ZERO; 3]));
+                    assert!(!fall.step(&mut alone, [Fix128::ZERO; 3]).shut);
                 }
                 let b = s.world.bodies[s.ball];
                 let ball = s.with(|b| *b.ball().expect("a ball"));
@@ -956,6 +956,7 @@ fn a_ball_shut_in_on_the_way_is_marked_for_good() {
 /// separate program of the same step it leaves in substep 69 and is back in substep 149.
 fn thrown_out() -> Scene {
     let config = SplitBlockConfig {
+        cut: fix(0.195),
         toughness: fix(900.0),
         ..usual(0.02)
     };
@@ -1011,6 +1012,7 @@ fn after_a_bounce_a_push_in_the_air_marks_and_another_substep_does_not() {
 #[test]
 fn a_change_right_after_leaving_marks_as_the_store_no_longer_fits() {
     let config = SplitBlockConfig {
+        cut: fix(0.195),
         toughness: fix(900.0),
         ..usual(0.02)
     };
@@ -1021,7 +1023,7 @@ fn a_change_right_after_leaving_marks_as_the_store_no_longer_fits() {
     ] {
         let mut s = Scene::with_ball(&config, 1, [0.05, 0.0, 0.0]);
         s.dt = Fix128::from_ratio(1, 480);
-        // a separate program of the same step has it leave in substep 69
+        // a separate program of the same step has it leave in substep 70
         for _ in 0..90 {
             s.step();
             if s.with(|b| b.ball().expect("a ball").down) <= first {

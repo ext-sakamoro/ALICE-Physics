@@ -33,9 +33,9 @@ use crate::math_util::{held, past};
 
 mod fall;
 mod resident;
-pub use fall::{SplitBall, SplitFall, SplitPlace};
+pub use fall::{SplitBall, SplitFall, SplitPlace, SplitSaid};
 pub use resident::{
-    SplitBlockParticipant, SplitLedger, SplitOutside, SplitReason, SplitRefusal,
+    looks_paid, SplitBlockParticipant, SplitLedger, SplitOutside, SplitReason, SplitRefusal,
     SPLIT_BLOCK_OBS_DOWN, SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
 };
 
@@ -725,6 +725,8 @@ impl SplitArms {
         limit: Fix128,
         aside: Fix128,
     ) -> (Fix128, Fix128, Fix128) {
+        #[cfg(all(test, feature = "std"))]
+        tally::searched();
         let zero = Fix128::ZERO;
         let depth = self.block.config.notch_depth;
         let more = |lean, slit| self.steeper(down, tip, aside, lean, slit);
@@ -826,7 +828,6 @@ impl SplitArms {
         slit: bool,
     ) -> Fix128 {
         let (b, zero) = (&self.block, Fix128::ZERO);
-        let c = &b.config;
         let (depth, open) = self.place(down, lean);
         let arm = tip.map_or_else(|| b.balance(spread(open, aside)), |t| t - depth + b.root);
         let face = if slit { zero } else { self.face() };

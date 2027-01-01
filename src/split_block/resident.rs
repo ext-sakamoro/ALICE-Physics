@@ -225,6 +225,8 @@ struct Listed {
     compared: bool,
     /// Gravity and whether the block is near balance under it: worked out again when it changes
     near: (Fix128, bool),
+    /// Of its last substep: see [`SplitSaid::in_full`]
+    in_full: u32,
 }
 
 /// A block that a ball splits, as a resident of a world. It holds one ball at a time.
@@ -241,6 +243,20 @@ pub struct SplitBlockParticipant {
     ledger: SplitLedger,
     listed: Option<Listed>,
     refusal: Option<SplitRefusal>,
+    /// How it was reckoned, no part of what happened, so not stored
+    in_full: u64,
+}
+
+/// Looks at where the ball touches that a frame of `substeps` is charged for, whatever the block and
+/// whatever others do to the ball: measured, plus headroom.
+///
+/// The largest found was 694, 789, 921 and 1190 at 4, 5, 6 and 8 substeps, and 1018, 1431, 1701
+/// and 2210 at 7, 10, 12 and 16 in a shorter list, over drops, pushes, balls
+/// set down by hand, off the middle and sliding along, in the usual block and in random ones. That
+/// is no bound, and a rarer frame may take more. About a tenth is added.
+#[must_use]
+pub const fn looks_paid(substeps: usize) -> usize {
+    substeps.saturating_mul(138).saturating_add(220)
 }
 
 fn far_away(place: [Fix128; 3]) -> bool {
@@ -292,6 +308,7 @@ impl SplitBlockParticipant {
             ledger: SplitLedger::default(),
             listed: None,
             refusal: None,
+            in_full: 0,
         })
     }
 
@@ -360,6 +377,14 @@ impl SplitBlockParticipant {
         self.refusal.as_ref()
     }
 
+    /// Ends of a way up that took the long search since this block was made: see
+    /// [`SplitSaid::in_full`]. 0 in every case tried. It isn't in the stored state, and loading one
+    /// leaves it as it is.
+    #[must_use]
+    pub const fn searched_in_full(&self) -> u64 {
+        self.in_full
+    }
+
     /// List the body with the stable id `ball` ([`crate::PhysicsWorld::body_stable_id`]), of `mass`
     /// (kg) and `radius` (m), with its centre at `place` now. Above the block it is thrown or
     /// falls. In the slit a hand lets it go there.
@@ -404,6 +429,7 @@ impl SplitBlockParticipant {
             outside: None,
             compared: false,
             near: (Fix128::ZERO, false),
+            in_full: 0,
         });
         self.refusal = None;
         Ok(())
@@ -445,6 +471,7 @@ impl SplitBlockParticipant {
         h: Fix128,
     ) -> Result<Option<Vec3Fix>, SplitReason> {
         let (zero, one) = (Fix128::ZERO, Fix128::ONE);
+        l.in_full = 0;
         if gone(l.ball.at) && l.kept.is_none() {
             return Ok(None);
         }
@@ -522,7 +549,8 @@ impl SplitBlockParticipant {
 
         let before = l.ball;
         let began = l.touched && Self::touches_now(l);
-        let shut = fall.step(&mut l.ball, push);
+        let said = fall.step(&mut l.ball, push);
+        l.in_full = said.in_full;
         let reached = before.down <= l.arms.first_at(before.across) && Self::touches_now(l);
         if !l.touched && !reached {
             // not there yet, or past the block: the world's own step, to the last bit
@@ -560,7 +588,7 @@ impl SplitBlockParticipant {
                 uneven,
                 l.near.1,
                 reached && !l.arms.may_let_go(before.down + start.way, before.tip),
-                shut,
+                said.shut,
                 other_gravity,
             ];
             l.outside = SplitOutside::ALL
@@ -720,6 +748,7 @@ impl SplitBlockParticipant {
             outside,
             compared,
             near: (Fix128::ZERO, false),
+            in_full: 0,
         })
     }
 
@@ -801,6 +830,7 @@ impl Participant for SplitBlockParticipant {
                     self.touches = self.touches.saturating_add(1);
                 }
                 self.tip = l.ball.tip;
+                self.in_full = self.in_full.saturating_add(u64::from(l.in_full));
                 self.listed = Some(l);
                 Ok(())
             }
