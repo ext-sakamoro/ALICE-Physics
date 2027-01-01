@@ -453,15 +453,19 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
     let mut dice = Dice(47);
     let mut blocks = vec![USUAL];
     blocks.extend((0..400).map(|_| dice.block()));
-    let (mut whole, mut fallen, mut ended) = (0, 0, 0);
+    let (mut whole, mut fallen, mut ended, mut gone) = (0, 0, 0, 0);
     for p in &blocks {
         let Ok(arms) = p.arms() else { continue };
         let first = arms.first_touch().to_f64();
         for i in 1..=60 {
             let down = first + (p.height - first) * f64::from(i) / 60.0;
-            let at = arms
-                .touch(fix(down), fix(p.cut))
-                .expect("below the first touch");
+            let Some(at) = arms.touch(fix(down), fix(p.cut)) else {
+                // the contact lies at most a radius below the centre
+                assert!(down + p.radius > p.height, "{p:?} {down}");
+                gone += 1;
+                continue;
+            };
+            assert!(at.arm > Fix128::ZERO, "{p:?} {down} {at:?}");
             let tip = at.tip.to_f64();
             let left = p.height - tip;
             if apart(left, 2.0 * p.arm) < 1e-9 {
@@ -474,6 +478,9 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
             };
             assert!(left < 2.0 * p.arm, "{p:?} {down} {left}");
             let [_, w, _, c, _] = plain(&at);
+            if c < p.arm {
+                continue;
+            }
             let held = 3.0 * p.bend() * w * w / c.powi(3);
             let split = p.toughness * p.width * left;
             assert!(apart(rest.split.to_f64(), split) < 1e-9 * split + 1e-12);
@@ -482,8 +489,10 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
             ended += u32::from(left < 1e-12);
         }
     }
-    println!("compared: whole {whole}, fallen apart {fallen}, of them split to the end {ended}");
-    assert!(whole >= 1000 && fallen >= 500 && ended >= 100);
+    println!(
+        "compared: whole {whole}, fallen apart {fallen}, split to the end {ended}, passed {gone}"
+    );
+    assert!(whole >= 1000 && fallen >= 500 && ended >= 100 && gone >= 100);
 
     // the usual block by hand, at the moment it falls apart: 3 E I = 2.275 N m², an opening of
     // 18.3 mm, 9 E I W / (Γ B) = 0.0657 m² and so C = 185.9 mm hold 0.1179 J; the last 20 mm
