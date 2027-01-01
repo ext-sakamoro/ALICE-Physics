@@ -38,13 +38,31 @@
 //! the same row is run with all substeps in one step and has to end every step on the
 //! same bits.
 //!
-//! # The pair's own energy
+//! # Two bars that don't ask in which order the pushes came
 //!
 //! The floor can swallow in the same substep what the pair made, and the total then stays
-//! under its start. So the pair is booked alone: a push `P` between two balls that part at
-//! `v_rel` before it changes their motion by `P v_rel + P² / (2 μ)`, `μ = m₁ m₂ / (m₁ + m₂)`
-//! (the heights of the two cancel). Without bounce it's never above 0, but for what the
-//! pair's own spring held before: `α F² / 2` with `F = λ / h²`, summed over the substeps.
+//! under its start. So two more things have to hold in every substep:
+//!
+//! - (a) the total doesn't rise, but for what the two springs held: at most `2 E`
+//! - (b) where the pair pushed, it doesn't part afterwards, as there is no bounce:
+//!   `μ v² / 2 <= E`, `v` the speed at which the two leave each other and
+//!   `μ = m₁ m₂ / (m₁ + m₂)`
+//!
+//! `E` is the most one spring can hold, from its give and the blow alone, never from a run:
+//! the whole blow in one substep. The upper ball (`M` kg on 1 kg) meets the lower at no more
+//! than `V = √(v² + 2 g gap) + g h`, the push is at most `P = M V + (M + 1) g h`, the force
+//! `F = P / h`, and `E = α F² / 2`. At 8 kg, 1 m/s and 8 substeps that is 1.6e-3 J.
+//!
+//! By hand, a contact that passes: 8 kg at 1 m/s falls on 1 kg on the floor and all is
+//! stopped at once. The pair's push is 8 N s, the floor's 8, and 4 J are lost. Nothing
+//! rises, nothing parts.
+//!
+//! # The pair's own books (printed, no bar)
+//!
+//! A push `P` between two balls that part at `v_rel` before it changes their motion by
+//! `P v_rel + P² / (2 μ)` (the heights of the two cancel). One push booked after another,
+//! that isn't a bar: in the example above it gives the pair +28 J and the floor -32. With
+//! the speeds before and after, `P (v before + v after) / 2`, it is -4 and 0.
 //!
 //! Order within a substep, read from the solver: (1) free step, (2) places, every contact
 //! once in the order of `contact_constraints`, (3) speeds from the places, (4) speeds, in
@@ -163,6 +181,31 @@ fn pair_gain(p: f64, v_rel: f64, m1: f64, m2: f64) -> f64 {
     p * v_rel + p * p * (m1 + m2) / (2.0 * m1 * m2)
 }
 
+/// The most one contact spring can hold (J): the whole blow in one substep of `h` seconds.
+/// A ball of `load` kg falls at `v` over `gap` on one of 1 kg on the floor.
+fn most_held(load: f64, v: f64, gap: f64, h: f64) -> f64 {
+    let meets = (v * v + 2.0 * G * gap).sqrt() + G * h;
+    let push = load * meets + (load + 1.0) * G * h;
+    let force = push / h;
+    0.5 * 2.0 * DEFAULT_CONTACT_COMPLIANCE.to_f64() * force * force
+}
+
+/// Bar (a): the total rose in a substep by more than the two springs can have held.
+fn rises(change: f64, held: f64, rounding: f64) -> bool {
+    change > 2.0 * held + rounding
+}
+
+/// What two balls leaving each other at `apart` have in that motion (J).
+fn parting(apart: f64, m1: f64, m2: f64) -> f64 {
+    let away = apart.max(0.0);
+    0.5 * m1 * m2 / (m1 + m2) * away * away
+}
+
+/// Bar (b): after a push without bounce the pair parts with more than its spring can have held.
+fn parts(energy: f64, held: f64, rounding: f64) -> bool {
+    energy > held + rounding
+}
+
 /// Gains of the pair contact in joule: all together, and the positive ones alone.
 #[derive(Clone, Copy, Default)]
 struct Gain {
@@ -200,6 +243,12 @@ struct Row {
     early_late: [f64; 2],
     /// What the pair's spring held, summed.
     held: f64,
+    /// The most one spring can hold, from its give and the blow.
+    most_held: f64,
+    /// Largest energy of parting after a push of the pair, and its substep.
+    parted: (f64, usize),
+    /// Substeps in which the pair pushed.
+    pushed: usize,
     /// Substeps with the floor ahead of the pair in the list.
     floor_first: usize,
     /// Largest gap between the sum of the parts and the change of the total.
@@ -240,6 +289,9 @@ fn run(load: i64, radius: f64, v: f64, gap: f64, substeps: usize, plant: Option<
         made: [Gain::default(); 2],
         early_late: [0.0; 2],
         held: 0.0,
+        most_held: most_held(lf, v, gap, hf),
+        parted: (0.0, 0),
+        pushed: 0,
         floor_first: 0,
         unbooked: 0.0,
         tolerance: spring + n as f64 * (1.0 + lf) * (fastest / hf + G) * 32.0 * ULP,
@@ -310,6 +362,14 @@ fn run(load: i64, radius: f64, v: f64, gap: f64, substeps: usize, plant: Option<
         r.made[0].note(place);
         r.made[1].note(speed);
         r.early_late[usize::from(k >= 60)] += place.max(0.0) + speed.max(0.0);
+        if on_upper > A_PUSH {
+            r.pushed += 1;
+            let leaves = (w.bodies[1].velocity.y - w.bodies[0].velocity.y).to_f64();
+            let energy = parting(leaves, 1.0, lf);
+            if energy > r.parted.0 {
+                r.parted = (energy, k);
+            }
+        }
         let force = by_pair / hf;
         r.held += 0.5 * alpha * force * force;
         let e = energy(&w);
@@ -356,6 +416,7 @@ fn the_rigid_contact_makes_no_energy_with_a_heavy_ball_on_a_light_one() {
     let mut other_bits = 0;
     let mut floor_first = 0;
     let mut unbooked = 0.0f64;
+    let (mut over, mut rose, mut parted) = (0, 0, 0);
     for (load, radius) in UPPER {
         let mut kinds = [Kinds::default(); 2];
         for substeps in [8, 16] {
@@ -371,11 +432,15 @@ fn the_rigid_contact_makes_no_energy_with_a_heavy_ball_on_a_light_one() {
                         gap * 1e3
                     );
                     let [by_place, by_speed] = r.made;
-                    let made = by_place.up + by_speed.up;
-                    let pair_red = made > r.held + r.tolerance;
-                    let is_red = r.over > r.tolerance || pair_red;
+                    let rise_red = rises(r.rise.0, r.most_held, r.tolerance);
+                    let part_red = parts(r.parted.0, r.most_held, r.tolerance);
+                    let is_red = r.over > r.tolerance || rise_red || part_red;
+                    assert!(r.pushed > 0, "{name}: the pair never pushed");
+                    over += usize::from(r.over > r.tolerance);
+                    rose += usize::from(rise_red);
+                    parted += usize::from(part_red);
                     println!(
-                        "{name} | start {:9.5} J, highest over it {:+.3e} (allowed {:.1e}), end {:9.5} | largest rise in a substep {:+.3e} (substep {}), all rises {:.3e} | upper back up at {:+.4} m/s | pair: {} by place {:.3} N s, {} by speed {:.3} N s | floor: {} by place {:.3}, {} by speed {:.3} | set without speed {} ({:+.3e} J) | steps on other bits {} | PAIR MADE by place net {:+.3e} up {:.3e}, by speed net {:+.3e} up {:.3e} J, up in the first 60 substeps {:.3e}, after them {:.3e} (its spring held {:.1e}) | floor first {} | unbooked {:.1e}{}{}",
+                        "{name} | start {:9.5} J, highest over it {:+.3e} (allowed {:.1e}), end {:9.5} | largest rise in a substep {:+.3e} (substep {}), all rises {:.3e} | upper back up at {:+.4} m/s | pair: {} by place {:.3} N s, {} by speed {:.3} N s | floor: {} by place {:.3}, {} by speed {:.3} | set without speed {} ({:+.3e} J) | steps on other bits {} | PAIR MADE by place net {:+.3e} up {:.3e}, by speed net {:+.3e} up {:.3e} J, up in the first 60 substeps {:.3e}, after them {:.3e} (its spring held {:.1e}) | floor first {} | unbooked {:.1e} | one spring holds at most {:.2e} J | parted with {:.3e} J (substep {}) after {} pushes{}{}{}",
                         r.start, r.over, r.tolerance, r.end, r.rise.0, r.rise.1, r.rises, r.back,
                         r.pair.place, r.pair.place_ns, r.pair.speed, r.pair.speed_ns,
                         r.floor.place, r.floor.place_ns, r.floor.speed, r.floor.speed_ns,
@@ -391,7 +456,12 @@ fn the_rigid_contact_makes_no_energy_with_a_heavy_ball_on_a_light_one() {
                         r.held,
                         r.floor_first,
                         r.unbooked,
-                        if pair_red { " PAIR" } else { "" },
+                        r.most_held,
+                        r.parted.0,
+                        r.parted.1,
+                        r.pushed,
+                        if rise_red { " RISES" } else { "" },
+                        if part_red { " PARTS" } else { "" },
                         if is_red { " RED" } else { "" },
                     );
                     if is_red || (gap < 2e-4 && substeps == 8) {
@@ -427,7 +497,10 @@ fn the_rigid_contact_makes_no_energy_with_a_heavy_ball_on_a_light_one() {
             );
         }
     }
-    println!("rows {rows}, red {}", red.len());
+    println!(
+        "rows {rows}, red {}: over the start {over}, rises in a substep {rose}, parts after a push {parted}",
+        red.len()
+    );
     assert_eq!(rows, 72);
     assert_eq!(other_bits, 0, "one substep at a time isn't the step's own");
     assert_eq!(floor_first, 0, "the floor was solved before the pair");
@@ -437,7 +510,7 @@ fn the_rigid_contact_makes_no_energy_with_a_heavy_ball_on_a_light_one() {
     );
     assert!(
         red.is_empty(),
-        "energy above the start, or made by the pair, in {red:#?}"
+        "energy above the start, a rise in a substep or a pair that parts, in {red:#?}"
     );
 }
 
@@ -477,6 +550,44 @@ fn a_planted_tenth_of_a_joule_is_seen() {
     // What no push, no drop and no set-back accounts for is the plant, all of it.
     assert!(still.unbooked < 1e-9);
     assert!((thrown.unbooked - 0.1).abs() < 1e-9);
+}
+
+/// Both bars by hand, free of any contact: green where all is stopped at once, red with a
+/// fault. A ball of `load` kg meets 1 kg on the floor at `v` and goes back at a share of it.
+#[test]
+fn the_bars_pass_a_right_contact_and_see_a_wrong_one() {
+    let rounding = 1e-10;
+    // the change in one substep without a gap: motion after less motion before
+    let change = |load: f64, v: f64, back: f64| 0.5 * load * (back * back - v * v);
+    let mut seen = 0;
+    for (load, substeps) in [(8.0, 8.0), (4.0, 16.0), (2.0, 8.0)] {
+        let h = 1.0 / (60.0 * substeps);
+        let held = most_held(load, 1.0, 0.0, h);
+        assert!(!rises(change(load, 1.0, 0.0), held, rounding));
+        assert!(!parts(parting(0.0, 1.0, load), held, rounding));
+        // the pair's push a tenth too large: the upper ball goes back at a tenth of its
+        // speed. The total still falls, so (a) doesn't see it and (b) has to
+        let too_much = parting(0.1, 1.0, load);
+        println!(
+            "load {load}, {substeps} substeps: a tenth too much is {:.2} of what is allowed",
+            too_much / held
+        );
+        assert!(!rises(change(load, 1.0, 0.1), held, rounding));
+        assert!(parts(too_much, held, rounding));
+        // 0.1 J put in while the two fall freely: that step alone takes (M + 1) (g h)^2 / 2
+        let falls = -0.5 * (load + 1.0) * (G * h) * (G * h);
+        assert!(!rises(falls, held, rounding));
+        assert!(rises(falls + 0.1, held, rounding));
+        seen += 1;
+    }
+    assert_eq!(seen, 3);
+    // 8 kg at 1 m/s, 8 substeps: V = 1 + 9.81 / 480, P = 8 V + 9 * 9.81 / 480 = 8.3474 N s,
+    // F = 480 P = 4006.8 N, E = 1e-10 F^2 = 1.6054e-3 J
+    let held = most_held(8.0, 1.0, 0.0, 1.0 / 480.0);
+    assert!((held - 1.6054e-3).abs() < 1e-7, "{held:e}");
+    // at 16 substeps the spring may hold what a tenth too much gives: no teeth there
+    let held = most_held(8.0, 1.0, 0.0, 1.0 / 960.0);
+    assert!(!parts(parting(0.1, 1.0, 8.0), held, rounding));
 }
 
 /// The pair's figure can turn positive: 8 kg and 1 kg that no longer approach but still lie
