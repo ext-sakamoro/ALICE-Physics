@@ -23,6 +23,9 @@ jobs:
       - if: always()
         run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_block -- --nocapture --test-threads=4
       - if: always()
+        name: the step against the reference rows
+        run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_fall -- --nocapture --test-threads=4
+      - if: always()
         run: cargo clippy --locked --all-targets -- -D warnings
       - if: always()
         name: add the wasm target to the toolchain that the repository pins
@@ -37,3 +40,28 @@ jobs:
         run: python3 scripts/g2_comparisons.py
       - if: always()
         run: cargo fmt --all --check
+  time:
+    name: Split block, time of a step
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - name: native, a figure beside the other
+        run: cargo run --locked --release --example split_block_step_time
+      - if: always()
+        name: as wasm in node
+        run: |
+          cargo build --locked --release --target wasm32-wasip1 --example split_block_step_time
+          node --version
+          cat > /tmp/run.mjs <<'JS'
+          import { readFile } from 'node:fs/promises';
+          import { WASI } from 'node:wasi';
+          const wasi = new WASI({ version: 'preview1' });
+          const code = await readFile(process.argv[2]);
+          const { instance } = await WebAssembly.instantiate(code, wasi.getImportObject());
+          wasi.start(instance);
+          JS
+          node --no-warnings /tmp/run.mjs target/wasm32-wasip1/release/examples/split_block_step_time.wasm
