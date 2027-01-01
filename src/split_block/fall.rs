@@ -23,8 +23,9 @@
 //! - **検証 (validation)**: `tests/analytic_split_fall.rs`.
 //! - **段 (tiers)**: L0 only.
 
-use super::{Grip, SplitArms, SplitBlockError, LAST, STEEPEST_ASIDE};
+use super::{close_in, Grip, SplitArms, SplitBlockError, LAST, STEEPEST_ASIDE};
 use crate::math::Fix128;
+use core::cell::Cell;
 
 /// Parts of a piece of the way in which a place that isn't paid for is looked for.
 const PARTS: usize = 8;
@@ -33,6 +34,10 @@ const _: () = assert!(PARTS == 8, "a part of a piece is written as 1/8 below");
 const PIECES: usize = 6;
 /// Rounds of the search for the end of a way.
 const ROUNDS: u32 = 60;
+/// Rounds of the search for the start of the crack.
+const CRACK_ROUNDS: u32 = 50;
+/// The ends of a search for a place close in until they are this near each other (m), 2⁻³⁴.
+const NEAR: Fix128 = Fix128::from_raw(0, 1 << 30);
 /// Places looked at on a way up before the halving.
 const SCAN: i64 = 32;
 /// Times a way or a bracket may grow.
@@ -166,6 +171,76 @@ fn both(a: Fix128, b: Fix128) -> Fix128 {
     most * (Fix128::ONE + square(a.min(b) / most)).sqrt()
 }
 
+impl SplitBall {
+    /// At rest over the block, nothing booked.
+    pub(super) const fn resting(down: Fix128) -> Self {
+        let zero = Fix128::ZERO;
+        Self {
+            at: SplitPlace::Free,
+            down,
+            across: zero,
+            along: zero,
+            speed_down: zero,
+            speed_across: zero,
+            speed_along: zero,
+            tip: zero,
+            store: zero,
+            split: zero,
+            rubbed: zero,
+            lost: zero,
+            others: zero,
+        }
+    }
+}
+
+impl SplitArms {
+    fn edge(&self, across: Fix128) -> Edge {
+        let (a, zero) = (self, Fix128::ZERO);
+        let c = &a.block.config;
+        let radius = a.radius;
+        let face = c.notch / c.notch_depth;
+        let slant = (Fix128::ONE + square(face)).sqrt();
+        // the ball lies square on the face this far below its centre
+        let square_on = radius * face / slant;
+        let (first, lean) = if across.is_zero() {
+            (a.first, a.steepest - Fix128::ONE)
+        } else {
+            let room = c.notch - across.abs();
+            let on_face = c.notch_depth * (room / c.notch) - radius * slant / face;
+            let steepest = Fix128::from_int(STEEPEST_ASIDE);
+            if room <= zero {
+                (-radius, steepest)
+            } else if on_face + square_on > zero {
+                (on_face, face)
+            } else {
+                let rise = (square(radius) - square(room)).max(zero).sqrt();
+                (-rise, (rise / room).min(steepest))
+            }
+        };
+        let mut joints = [first, -square_on, c.notch_depth - square_on, c.notch_depth];
+        joints.sort_unstable();
+        Edge {
+            first,
+            lean,
+            joints,
+        }
+    }
+
+    /// The arms' hold on the ball at `down` with the tip at `tip` before; nothing once it has left.
+    fn grip_at(&self, ball: &SplitBall, edge: &Edge, down: Fix128, tip: Fix128) -> Grip {
+        let gone = matches!(
+            ball.at,
+            SplitPlace::Off | SplitPlace::Missed | SplitPlace::Through
+        );
+        let down = if gone { edge.first } else { down };
+        self.grip(down, tip, ball.across.abs(), edge.first)
+    }
+
+    fn grip_of(&self, ball: &SplitBall) -> Grip {
+        self.grip_at(ball, &self.edge(ball.across), ball.down, ball.tip)
+    }
+}
+
 impl SplitFall {
     /// A ball falls under `gravity` (m/s², downwards) onto the block, in substeps of `substep` (s).
     ///
@@ -200,21 +275,10 @@ impl SplitFall {
     /// A ball above the fresh block, with its centre at `down` and a speed of `speed` downwards.
     #[must_use]
     pub const fn start(&self, down: Fix128, speed: Fix128) -> SplitBall {
-        let zero = Fix128::ZERO;
         SplitBall {
-            at: SplitPlace::Free,
-            down,
-            across: zero,
-            along: zero,
             speed_down: speed,
-            speed_across: zero,
-            speed_along: zero,
             tip: self.arms.block.config.cut,
-            store: zero,
-            split: zero,
-            rubbed: zero,
-            lost: zero,
-            others: zero,
+            ..SplitBall::resting(down)
         }
     }
 
@@ -223,7 +287,16 @@ impl SplitFall {
     /// `None` where [`SplitArms::may_let_go`] says no.
     #[must_use]
     pub fn put(&self, down: Fix128) -> Option<SplitBall> {
-        let mut ball = self.start(down, Fix128::ZERO);
+        self.put_at(down, Fix128::ZERO, self.arms.block.config.cut)
+    }
+
+    /// [`Self::put`] at `along` the width of a block whose crack is at `tip`.
+    pub(super) fn put_at(&self, down: Fix128, along: Fix128, tip: Fix128) -> Option<SplitBall> {
+        let mut ball = SplitBall {
+            along,
+            tip,
+            ..SplitBall::resting(down)
+        };
         if !self.arms.may_let_go(down, ball.tip) {
             return None;
         }
@@ -322,7 +395,7 @@ impl SplitFall {
         let from = ball.down;
         Substep {
             fall: self,
-            held: self.grip_at(ball, &edge, ball.down, ball.tip).energy,
+            held: self.arms.grip_at(ball, &edge, ball.down, ball.tip).energy,
             ball: &mut *ball,
             edge,
             friction: c.friction * share_down,
@@ -362,49 +435,11 @@ impl SplitFall {
     }
 
     fn edge(&self, across: Fix128) -> Edge {
-        let (a, zero) = (&self.arms, Fix128::ZERO);
-        let c = &a.block.config;
-        let radius = a.radius;
-        let face = c.notch / c.notch_depth;
-        let slant = (Fix128::ONE + square(face)).sqrt();
-        // the ball lies square on the face this far below its centre
-        let square_on = radius * face / slant;
-        let (first, lean) = if across.is_zero() {
-            (a.first, a.steepest - Fix128::ONE)
-        } else {
-            let room = c.notch - across.abs();
-            let on_face = c.notch_depth * (room / c.notch) - radius * slant / face;
-            let steepest = Fix128::from_int(STEEPEST_ASIDE);
-            if room <= zero {
-                (-radius, steepest)
-            } else if on_face + square_on > zero {
-                (on_face, face)
-            } else {
-                let rise = (square(radius) - square(room)).max(zero).sqrt();
-                (-rise, (rise / room).min(steepest))
-            }
-        };
-        let mut joints = [first, -square_on, c.notch_depth - square_on, c.notch_depth];
-        joints.sort_unstable();
-        Edge {
-            first,
-            lean,
-            joints,
-        }
+        self.arms.edge(across)
     }
 
     fn grip(&self, ball: &SplitBall) -> Grip {
-        self.grip_at(ball, &self.edge(ball.across), ball.down, ball.tip)
-    }
-
-    /// The arms' hold on the ball at `down` with the tip at `tip` before; nothing once it has left.
-    fn grip_at(&self, ball: &SplitBall, edge: &Edge, down: Fix128, tip: Fix128) -> Grip {
-        let gone = matches!(
-            ball.at,
-            SplitPlace::Off | SplitPlace::Missed | SplitPlace::Through
-        );
-        let down = if gone { edge.first } else { down };
-        self.arms.grip(down, tip, ball.across.abs(), edge.first)
+        self.arms.grip_of(ball)
     }
 
     /// A ball that has left the block falls freely.
@@ -526,7 +561,7 @@ impl SplitFall {
         let lean = if ball.down <= edge.first {
             edge.lean
         } else {
-            self.grip_at(ball, edge, ball.down, ball.tip).lean
+            self.arms.grip_at(ball, edge, ball.down, ball.tip).lean
         };
         let slip = (ball.speed_down + self.gravity * self.substep).abs()
             * (Fix128::ONE + square(lean)).sqrt();
@@ -585,8 +620,9 @@ impl Substep<'_> {
         self.ball.store = zero;
         let speed = self.ball.speed_down;
         // the root is 0 for a speed of -g h / 2, and rounding may put its square below
-        let root = (square(g) / Fix128::from_int(4) + count.double() / h / h).sqrt();
-        let way = h * h * (g.half() + signed(root, speed + (g * h).half()));
+        let half = (g * h).half();
+        let root = (square(half) + count.double()).sqrt();
+        let way = h * (half + signed(root, speed + half));
         if way <= zero || self.ball.down + way <= first {
             self.ball.down = self.ball.down + way;
             self.ball.speed_down = way / h;
@@ -697,16 +733,16 @@ impl Substep<'_> {
         let (mass, g, h) = (self.fall.arms.mass, self.fall.gravity, self.fall.substep);
         let full = self.fall.store();
         let left = count + (self.ball.store - full) / mass;
-        let rise = up / mass - g.half();
-        let under = square(rise) + left.double() / h / h;
+        let rise = h * (up / mass - g.half());
+        let under = square(rise) + left.double();
         if left <= zero && (rise <= zero || under.is_negative()) {
             return false;
         }
         let paid = |way: Fix128| self.unpaid(&self.up_by(way), left) <= zero;
-        let mut low = if left > zero { zero } else { h * h * rise };
+        let mut low = if left > zero { zero } else { h * rise };
         let least = Fix128::from_ratio(1, 1_000_000_000_000);
-        let mut high = (h * h * (rise + under.max(zero).sqrt())).max(least)
-            * Fix128::from_ratio(10_001, 10_000);
+        let mut high =
+            (h * (rise + under.max(zero).sqrt())).max(least) * Fix128::from_ratio(10_001, 10_000);
         if left <= zero && !paid(low) {
             // the push changes along the way: the farthest place that is paid for
             let part = high / Fix128::from_int(SCAN);
@@ -821,7 +857,7 @@ impl Substep<'_> {
     }
 
     fn grip(&self, down: Fix128, tip: Fix128) -> Grip {
-        self.fall.grip_at(self.ball, &self.edge, down, tip)
+        self.fall.arms.grip_at(self.ball, &self.edge, down, tip)
     }
 
     /// The places between the ball and `way` further: cut where the contact changes its piece and,
@@ -885,13 +921,30 @@ impl Substep<'_> {
         self.grip(down, self.ball.tip).tip > self.ball.tip
     }
 
-    /// Where between `low` and `high` the tip starts to go, `None` if at one of them.
+    /// Where between `low` and `high` the tip starts to go, `None` if at one of them. It doesn't go
+    /// at `low` or before, and it goes at `high`.
     fn start_of_crack(&self, low: Fix128, high: Fix128) -> Option<Fix128> {
-        if self.runs(low) {
+        let zero = Fix128::ZERO;
+        let (arms, aside) = (&self.fall.arms, self.ball.across.abs());
+        // how much longer the crack in balance is than the one there is
+        let longer = |down| arms.balanced_tip(down, aside) - self.ball.tip;
+        let (at_low, at_high) = (longer(low), longer(high));
+        // a crack that was in balance goes on from the first bit of the way
+        if at_low >= zero || at_high <= zero || high - low <= NEAR || longer(low + NEAR) > zero {
             return None;
         }
+        // counted back from `high`, so that the value falls
+        let ends = [(zero, at_high), (high - low, at_low)];
+        close_in(|back| longer(high - back), ends, NEAR, CRACK_ROUNDS).map_or_else(
+            || self.crack_by_halving(low, high),
+            |back| Some(high - back),
+        )
+    }
+
+    /// [`Self::start_of_crack`] by halving alone, should closing in need too many looks.
+    fn crack_by_halving(&self, low: Fix128, high: Fix128) -> Option<Fix128> {
         let (mut still, mut runs) = (low, high);
-        for _ in 0..50 {
+        for _ in 0..CRACK_ROUNDS {
             let place = (still + runs).half();
             if self.runs(place) {
                 runs = place;
@@ -969,24 +1022,69 @@ impl Substep<'_> {
             let untouched =
                 next.energy.is_zero() && next.rubbed.is_zero() && next.tip == self.ball.tip;
             if self.unpaid(&next, count) > zero && !(untouched && free) {
-                let (mut low, mut high) = (at.down, place);
-                for _ in 0..ROUNDS {
-                    let middle = (low + high).half();
-                    if self.unpaid(&self.go(&at, middle), count) <= zero {
-                        low = middle;
-                    } else {
-                        high = middle;
-                    }
-                }
-                return if low == at.down {
-                    at
-                } else {
-                    self.go(&at, low)
-                };
+                return self.last_paid(&at, &next, count);
             }
             at = next;
         }
         at
+    }
+
+    /// The last place from `at` on that is paid for, before `next`, which isn't.
+    fn last_paid(&self, at: &Way, next: &Way, count: Fix128) -> Way {
+        let zero = Fix128::ZERO;
+        let owed = self.unpaid(at, count);
+        // a place at which friction closes ends the way at a jump, and only halving finds that to the
+        // last place
+        let barred = Cell::new(next.rubbed >= Fix128::from_int(BARRED));
+        if owed <= zero && next.down > at.down && !barred.get() {
+            // counted back from `next`, so that the value falls
+            let ends = [
+                (zero, self.unpaid(next, count)),
+                (next.down - at.down, owed),
+            ];
+            let unpaid = |back| {
+                let way = self.go(at, next.down - back);
+                barred.set(barred.get() || way.rubbed >= Fix128::from_int(BARRED));
+                self.unpaid(&way, count)
+            };
+            let back = close_in(unpaid, ends, NEAR, ROUNDS).filter(|_| !barred.get());
+            if let Some(back) = back {
+                // never a place that isn't paid for
+                let way = next.down - at.down;
+                let (mut back, mut more) = (back, Fix128::from_raw(0, 1 << 8));
+                #[cfg(all(test, feature = "std"))]
+                super::tally::asked_back();
+                loop {
+                    if way <= back {
+                        return *at;
+                    }
+                    let found = self.go(at, next.down - back);
+                    if self.unpaid(&found, count) <= zero {
+                        return found;
+                    }
+                    #[cfg(all(test, feature = "std"))]
+                    super::tally::stepped_back();
+                    back = back + more;
+                    more = more.double().double();
+                }
+            }
+        }
+        #[cfg(all(test, feature = "std"))]
+        super::tally::halved_alone();
+        let (mut low, mut high) = (at.down, next.down);
+        for _ in 0..ROUNDS {
+            let middle = (low + high).half();
+            if self.unpaid(&self.go(at, middle), count) <= zero {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        if low == at.down {
+            *at
+        } else {
+            self.go(at, low)
+        }
     }
 
     /// Goes a way and books it. What is left of `count` is lost.

@@ -256,6 +256,87 @@ fn between(v: Fix128, least: Fix128, most: Fix128) -> Option<Fix128> {
     held(v, most).filter(|v| !past(least, *v))
 }
 
+/// Where `f` goes from above 0 to 0 or less between two `ends`, each with its value there. `f` has
+/// no jump between them.
+///
+/// The next look is where the straight line through both ends is 0. An end that stays is weighed
+/// less (Anderson & Björck 1973), and where the value is exactly 0 or three looks left more than
+/// half, the next look halves. Both ends close in until they are `near` each other, and the line
+/// between them gives the place. `None` if that takes more than `rounds` looks.
+fn close_in(
+    f: impl Fn(Fix128) -> Fix128,
+    [(mut low, mut at_low), (mut high, mut at_high)]: [(Fix128, Fix128); 2],
+    near: Fix128,
+    rounds: u32,
+) -> Option<Fix128> {
+    #[cfg(all(test, feature = "std"))]
+    if tally::halves_only() {
+        return None;
+    }
+    let (zero, one) = (Fix128::ZERO, Fix128::ONE);
+    let edge = near.half();
+    // the values at both ends as they are, not weighed
+    let mut real = (at_low, at_high);
+    // what was between the ends one, two and three looks ago, since the last halving
+    let mut gaps = [None; 3];
+    #[cfg(all(test, feature = "std"))]
+    let mut halvings = 0;
+    let mut stayed = None;
+    let mut flat = false;
+    for looks in 0..=rounds {
+        let gap = high - low;
+        if gap <= near {
+            #[cfg(all(test, feature = "std"))]
+            tally::note(rounds, looks, halvings, false);
+            return Some(low + gap * (real.0 / (real.0 - real.1)));
+        }
+        if looks == rounds {
+            break;
+        }
+        let slow = gaps[2].is_some_and(|was| gap.double() > was);
+        let halve = slow || at_high.is_zero();
+        let place = if halve {
+            #[cfg(all(test, feature = "std"))]
+            {
+                halvings += 1;
+            }
+            gaps = [None; 3];
+            // the first 0 met may be the place itself: look right before it
+            if flat {
+                high - edge
+            } else {
+                (low + high).half()
+            }
+        } else {
+            gaps = [Some(gap), gaps[0], gaps[1]];
+            low + gap * (at_low / (at_low - at_high))
+        };
+        let place = place.max(low + edge).min(high - edge);
+        let value = f(place);
+        let above = value > zero;
+        if stayed == Some(above) && !halve {
+            let was = if above { at_low } else { at_high };
+            let share = one - value / was;
+            let weight = if share > zero { share } else { one.half() };
+            if above {
+                at_high = at_high * weight;
+            } else {
+                at_low = at_low * weight;
+            }
+        }
+        stayed = Some(above);
+        flat = value.is_zero() && !halve;
+        if above {
+            (low, at_low, real.0) = (place, value, value);
+        } else {
+            (high, at_high, real.1) = (place, value, value);
+        }
+    }
+    #[cfg(all(test, feature = "std"))]
+    tally::note(rounds, rounds, halvings, true);
+    None
+}
+
 impl SplitBlock {
     /// The block of `config`.
     ///
@@ -492,11 +573,7 @@ impl SplitArms {
                 lean,
             }
         };
-        let limit = if aside.is_zero() {
-            self.steepest
-        } else {
-            Fix128::from_int(STEEPEST_ASIDE)
-        };
+        let limit = self.limit(aside);
         let (depth, open, lean) = self.search(down, Some(tip), limit, aside);
         let (arm, root) = (tip - depth + b.root, spread(open, aside));
         if root <= zero || arm >= b.balance(root) {
@@ -555,11 +632,15 @@ impl SplitArms {
         )
     }
 
-    /// The lean at which ball and edge fit, by halving: with it the depth of the contact and the
-    /// opening. `tip` is where the crack stays, or none for a crack in balance. `limit`
-    /// is the steepest lean looked at, `aside` how far the centre is off the slit's middle, 0 or
-    /// more. Off the middle both arms share one lean, `3 Q / (C Q_W)` past that of the face with
-    /// `Q` as in [`spread`]; in the middle that is `3 W / (2 C)`.
+    /// The lean at which ball and edge fit: with it the depth of the contact and the opening.
+    /// `tip` is where the crack stays, or none for a crack in balance. `limit` is the steepest lean
+    /// looked at, `aside` how far the centre is off the slit's middle, 0 or more. Off the middle
+    /// both arms share one lean, `3 Q / (C Q_W)` past that of the face with `Q` as in [`spread`];
+    /// in the middle that is `3 W / (2 C)`.
+    ///
+    /// The edge has three pieces: the top corner, the face of the notch and the slit below it. The
+    /// leans at which the contact gets from one to the next follow from the place alone. Between
+    /// them what is looked for has no jump, and [`close_in`] finds it.
     fn search(
         &self,
         down: Fix128,
@@ -567,42 +648,113 @@ impl SplitArms {
         limit: Fix128,
         aside: Fix128,
     ) -> (Fix128, Fix128, Fix128) {
-        let b = &self.block;
-        let c = &b.config;
-        let one = Fix128::ONE;
         let zero = Fix128::ZERO;
-        let place = |lean: Fix128| {
-            let upright = one / (one + lean * lean).sqrt();
-            let depth = down + self.radius * lean * upright;
-            let gap = c.notch * (one - depth.max(zero) / c.notch_depth).max(zero);
-            (depth, self.radius * upright - gap)
+        let depth = self.block.config.notch_depth;
+        let more = |lean, slit| self.steeper(down, tip, aside, lean, slit);
+        let at = |lean| {
+            let (depth, open) = self.place(down, lean);
+            (depth.max(zero), open.max(-aside), lean)
         };
-        let (mut low, mut high) = (zero, limit);
+        let (mut low, mut slit) = (zero, down >= depth);
+        if down.is_negative() {
+            low = self.lean_at(-down).map_or(limit, |lean| lean.min(limit));
+        }
+        let mut at_low = more(low, slit);
+        if at_low <= zero {
+            return at(low);
+        }
+        let mut high = None;
+        if !slit {
+            if let Some(end) = self.lean_at(depth - down).filter(|end| *end < limit) {
+                let face = more(end, false);
+                if face <= zero {
+                    high = Some((end, face));
+                } else {
+                    at_low = more(end, true);
+                    if at_low <= zero {
+                        return at(end);
+                    }
+                    (low, slit) = (end, true);
+                }
+            }
+        }
+        let (high, at_high) = high.unwrap_or_else(|| (limit, more(limit, slit)));
+        if at_high > zero {
+            return at(limit);
+        }
+        let near = Fix128::from_raw(0, 1 << 32);
+        let ends = [(low, at_low), (high, at_high)];
+        let lean = close_in(|lean| more(lean, slit), ends, near, ROUNDS)
+            .unwrap_or_else(|| self.halved(down, tip, limit, aside));
+        at(lean)
+    }
+
+    /// The lean of [`Self::search`] by halving alone, should closing in need too many looks.
+    fn halved(&self, down: Fix128, tip: Option<Fix128>, limit: Fix128, aside: Fix128) -> Fix128 {
+        let (mut low, mut high) = (Fix128::ZERO, limit);
         for _ in 0..ROUNDS {
             let lean = (low + high).half();
-            let (depth, open) = place(lean);
-            let more = depth.is_negative() || {
-                let arm =
-                    tip.map_or_else(|| b.balance(spread(open, aside)), |t| t - depth + b.root);
-                let open = lever(open, aside);
-                let face = if depth < c.notch_depth {
-                    c.notch / c.notch_depth
-                } else {
-                    zero
-                };
-                // 3 W / (2 C), without a division by an arm of no length
-                arm <= zero && open > zero
-                    || (lean - face) * arm.max(zero) < open * Fix128::from_ratio(3, 2)
-            };
-            if more {
+            let depth = self.place(down, lean).0;
+            let slit = depth >= self.block.config.notch_depth;
+            if depth.is_negative() || self.steeper(down, tip, aside, lean, slit) > Fix128::ZERO {
                 low = lean;
             } else {
                 high = lean;
             }
         }
-        let lean = (low + high).half();
-        let (depth, open) = place(lean);
-        (depth.max(zero), open.max(-aside), lean)
+        (low + high).half()
+    }
+
+    /// Depth of the contact and the opening there, for a ball that touches at `lean`.
+    fn place(&self, down: Fix128, lean: Fix128) -> (Fix128, Fix128) {
+        let (c, one, zero) = (&self.block.config, Fix128::ONE, Fix128::ZERO);
+        let upright = one / (one + lean * lean).sqrt();
+        let depth = down + self.radius * lean * upright;
+        let gap = c.notch * (one - depth.max(zero) / c.notch_depth).max(zero);
+        (depth, self.radius * upright - gap)
+    }
+
+    /// The lean at which the contact is `below` the centre, 0 or more. `None` if the ball doesn't
+    /// reach that far.
+    fn lean_at(&self, below: Fix128) -> Option<Fix128> {
+        let part = below / self.radius;
+        (part < Fix128::ONE).then(|| part / (Fix128::ONE - part * part).sqrt())
+    }
+
+    /// Above 0 if the contact is at a steeper lean than `lean`, with the contact in the `slit` or
+    /// above it: `3 Q / Q_W` less the arm times the lean past that of the face.
+    fn steeper(
+        &self,
+        down: Fix128,
+        tip: Option<Fix128>,
+        aside: Fix128,
+        lean: Fix128,
+        slit: bool,
+    ) -> Fix128 {
+        let (b, zero) = (&self.block, Fix128::ZERO);
+        let c = &b.config;
+        let (depth, open) = self.place(down, lean);
+        let arm = tip.map_or_else(|| b.balance(spread(open, aside)), |t| t - depth + b.root);
+        let face = if slit { zero } else { c.notch / c.notch_depth };
+        // 3 W / (2 C), without a division by an arm of no length
+        lever(open, aside) * Fix128::from_ratio(3, 2) - (lean - face) * arm.max(zero)
+    }
+
+    /// Depth of the tip of a crack in balance (m) with the centre at `down` and `aside` of the
+    /// middle, wherever the block ends.
+    fn balanced_tip(&self, down: Fix128, aside: Fix128) -> Fix128 {
+        let limit = self.limit(aside);
+        let (depth, open, _) = self.search(down, None, limit, aside);
+        depth + self.block.balance(spread(open, aside)) - self.block.root
+    }
+
+    /// The steepest lean looked at before the crack has reached the block's end.
+    fn limit(&self, aside: Fix128) -> Fix128 {
+        if aside.is_zero() {
+            self.steepest
+        } else {
+            Fix128::from_int(STEEPEST_ASIDE)
+        }
     }
 
     /// The deepest place of the centre (m) at which a hand may let the ball go: there the crack
@@ -755,3 +907,9 @@ impl SplitArms {
 #[cfg(test)]
 #[path = "../tests/analytic_split_block.rs"]
 mod analytic_split_block_oracle;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "../tests/lib/split_block_search_oracles.rs"]
+mod split_block_search_oracles;
+#[cfg(all(test, feature = "std"))]
+use split_block_search_oracles::tally;

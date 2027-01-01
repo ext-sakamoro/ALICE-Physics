@@ -2,7 +2,7 @@
 //!
 //! | what | expected from |
 //! |---|---|
-//! | places, speeds, tip and everything booked, in 15 scenes | a separate program of the same step in double precision, `tests/data/split_fall.tsv`, written before this step was compiled |
+//! | places, speeds, tip and everything booked, in 23 scenes | a separate program of the same step in double precision, `tests/data/split_fall.tsv`, written before this step was compiled |
 //! | the books | motion, height, what the arms hold and all that was booked, added up here |
 //! | a ball that turns in the air at `-g h / 2` | the way of a free ball, `h (v + g h)` |
 //! | the longest substep | 1/240 s, compared exactly |
@@ -19,7 +19,7 @@ use alice_physics_core::split_block::{
 
 /// The reference. A line that starts with `@` is a scene: name, substeps a frame, friction, `R`,
 /// `w0`, `H`, `B`, `d`, cut, height, `E`, toughness, mass, how it starts, then depth, speed down,
-/// across, speed across, speed along, and the pushes as `substep:speed`. The lines below it are
+/// across, speed across, speed along, and the pushes as `substep:speed`, and the place along the width. The lines below it are
 /// rows: substeps done, where the ball is, and the twelve figures of [`figures`].
 const REFERENCE: &str = include_str!("data/split_fall.tsv");
 
@@ -146,6 +146,7 @@ impl Scene {
         ball.across = fix(number(17));
         ball.speed_across = fix(number(18));
         ball.speed_along = fix(number(19));
+        ball.along = fix(number(21));
         let pushes = words[20]
             .split(',')
             .filter_map(|p| p.split_once(':'))
@@ -220,7 +221,7 @@ fn the_step_gives_the_figures_of_a_separate_program() {
     println!("  books: off by {books:.1e} J at most");
     assert!(red.is_empty(), "{:#?}", &red[..red.len().min(40)]);
     assert!(books < 1.0e-12, "books off by {books:.1e} J");
-    assert_eq!((scenes, rows, compared), (45, 1522, 18_264));
+    assert_eq!((scenes, rows, compared), (66, 2374, 28_488));
 }
 
 /// `g² / 4 + 2 c / h²` is 0 at a speed of exactly `-g h / 2`, and rounding puts it below 0 at most
@@ -253,6 +254,33 @@ fn a_ball_that_turns_in_the_air_falls_its_free_way() {
     assert_eq!(compared, 2277);
 }
 
+/// Above the block nothing but gravity acts, however fast the ball is: a way of `h (v + g h)`.
+#[test]
+fn a_very_fast_ball_above_the_block_isnt_slowed() {
+    let arms = usual();
+    let mut compared = 0;
+    for h in [Fix128::from_ratio(1, 240), Fix128::from_ratio(1, 100_000)] {
+        let fall = SplitFall::new(&arms, fix(9.81), h).expect("within the limits");
+        for speed in [1.0e3, 1.0e6, 2.0e7, 1.0e8, -1.0e3, -2.0e7, -1.0e8] {
+            let from = Fix128::from_int(-10_000_000);
+            let mut ball = fall.start(from, fix(speed));
+            fall.step(&mut ball, [Fix128::ZERO; 3]);
+            let (way, pace) = (ball.down - from, ball.speed_down);
+            let after = fix(speed) + fix(9.81) * h;
+            // the root of v² is right to its last place, which h then makes smaller
+            assert!(
+                (way - h * after).abs() < fix(1.0e-15),
+                "{speed} m/s: {way:?}"
+            );
+            // way / h: the last place of the way, 1 / h times
+            assert!((pace - after).abs() < fix(1.0e-12), "{speed} m/s: {pace:?}");
+            assert_eq!(ball.at, SplitPlace::Free);
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 14);
+}
+
 #[test]
 fn a_substep_is_at_most_a_240th_of_a_second() {
     let last = Fix128::from_raw(0, 1);
@@ -271,6 +299,7 @@ fn a_substep_is_at_most_a_240th_of_a_second() {
     assert_eq!(takes(part(fix(1.0 / 60.0), 3)), no);
     assert_eq!(takes(Fix128::ZERO), no);
     assert_eq!(takes(-longest), no);
+    assert_eq!(takes(Fix128::from_ratio(1, 100_000)), Ok(()));
     assert_eq!(takes(Fix128::from_ratio(1, 100_000) - last), no);
 }
 
@@ -282,6 +311,7 @@ fn gravity_points_down() {
     assert_eq!(takes(fix(-9.81)), no);
     assert_eq!(takes(fix(1000.1)), no);
     assert_eq!(takes(fix(1000.0)), Ok(()));
+    assert_eq!(takes(fix(1000.0) + Fix128::from_raw(0, 1)), no);
     assert_eq!(takes(fix(1.62)), Ok(()));
 }
 
