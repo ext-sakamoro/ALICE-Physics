@@ -1,0 +1,24 @@
+name: Hard floor trial
+on:
+  push:
+    branches: ['wip/20270101-two-balls-hard-floor*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  hard-floor:
+    name: Heavy ball on a light one, hard floor
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_two_balls_hard_floor -- --nocapture --test-threads=1
+      - if: always()
+        run: cargo clippy --locked --test analytic_two_balls_hard_floor -- -D warnings
+      - if: always()
+        run: cargo fmt --all --check
