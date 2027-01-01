@@ -8,8 +8,8 @@
 //! the speed that lets the free step end at rest: either where it is now, or back at the
 //! place it is held at. That is what a holding force would do. A second ball of a quarter,
 //! the same, twice or eight times the mass is laid on top without a gap or falls 5 mm.
-//! Two seconds; the last one is counted. Nothing falls asleep here: a ball left to sink at
-//! less than 0.01 m/s would be stopped after a second by the sleep rule, without a push.
+//! Two seconds; the last one is counted. Nothing falls asleep in the counted rows. A second
+//! test runs 8 and 16 substeps with the world's sleep rule on and off.
 //!
 //! # Expectation
 //!
@@ -64,9 +64,12 @@ struct Row {
     /// Fastest the upper ball moved in the counted time.
     fastest: f64,
     first: Vec<f64>,
+    /// First substep whose two balances don't agree, the upper ball's speed before it and the
+    /// speeds of both after it.
+    stopped: Option<(usize, [f64; 3])>,
 }
 
-fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool) -> Row {
+fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool, sleep: bool) -> Row {
     let h = Fix128::from_ratio(1, 60) / Fix128::from_int(substeps as i64);
     let hf = h.to_f64();
     let g = Fix128::from_ratio(981, 100);
@@ -76,7 +79,7 @@ fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool) -> Row {
         ..SolverConfig::default()
     });
     w.set_sleep_config(SleepConfig {
-        time_to_sleep: Fix128::from_int(1000),
+        time_to_sleep: Fix128::from_int(if sleep { 1 } else { 1000 }),
         ..SleepConfig::default()
     });
     let m = w
@@ -106,6 +109,7 @@ fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool) -> Row {
         sank: 0.0,
         fastest: 0.0,
         first: Vec::new(),
+        stopped: None,
     };
     let mut from = 0.0;
     for k in 0..n {
@@ -121,10 +125,15 @@ fn run(ratio: f64, radius: f64, gap: f64, substeps: usize, back: bool) -> Row {
         // the upper ball's own balance and the held ball's, which have to agree
         let on_upper = HELD_KG * ratio * ((w.bodies[upper].velocity.y - before).to_f64() + G * hf);
         let on_held = -HELD_KG * (w.bodies[held].velocity.y - still).to_f64();
-        assert!(
-            (on_upper - on_held).abs() < 1e-9,
-            "action {on_upper:e} and reaction {on_held:e} differ in substep {k} of {substeps} a step"
-        );
+        if (on_upper - on_held).abs() >= 1e-9 {
+            let speeds = [
+                before,
+                w.bodies[upper].velocity.y,
+                w.bodies[held].velocity.y,
+            ];
+            r.stopped = Some((k, speeds.map(Fix128::to_f64)));
+            return r;
+        }
         let kick = on_held / weight;
         r.first_most = r.first_most.max(kick);
         if k < 12 {
@@ -155,7 +164,8 @@ fn the_pushes_of_a_resting_ball_add_up_to_its_weight() {
         for substeps in [1, 2, 4, 8, 16] {
             for (ratio, radius) in UPPER {
                 for gap in [0.0, 0.005] {
-                    let r = run(ratio, radius, gap, substeps, back);
+                    let r = run(ratio, radius, gap, substeps, back, false);
+                    assert_eq!(r.stopped, None, "action and reaction differ");
                     rows += 1;
                     println!(
                         "{} | {substeps:2} substeps, {ratio:4} x the mass, gap {:.0} mm | push over the weight: mean {:.6} (due {:.6}), least {:.6}, MOST {:.6}, without a push {} of {} | most since it was laid on {:.3} | held ball sank {:.4} mm | upper at most {:.3e} m/s | first {:.3?}",
@@ -180,4 +190,36 @@ fn the_pushes_of_a_resting_ball_add_up_to_its_weight() {
         }
     }
     assert_eq!(rows, 80);
+}
+
+/// Is it the sleep rule that stops a slowly sinking pair without a push?
+///
+/// oracle: the rule itself. A body under 0.01 m/s for one second is stopped, so the first
+/// substep with unequal balances comes after a second, the speed before it is under that
+/// limit, and both speeds after it are zero. With the rule out of reach there is none.
+#[test]
+fn only_the_sleep_rule_stops_a_sinking_pair() {
+    let (mut rows, mut stopped) = (0, 0);
+    for back in [false, true] {
+        for substeps in [8, 16] {
+            for (ratio, radius) in UPPER {
+                for gap in [0.0, 0.005] {
+                    let on = run(ratio, radius, gap, substeps, back, true).stopped;
+                    let off = run(ratio, radius, gap, substeps, back, false).stopped;
+                    println!("back {back} | {substeps} substeps, {ratio} x the mass, gap {gap} m | sleep on: {on:?} | off: {off:?}");
+                    rows += 1;
+                    assert_eq!(off, None);
+                    if let Some((k, [before, upper, held])) = on {
+                        stopped += 1;
+                        assert!(k + 1 >= 60 * substeps, "stopped after {k} substeps");
+                        assert!(before.abs() < 0.01, "{before}");
+                        assert!(upper.abs().max(held.abs()) < 1e-15, "{upper} {held}");
+                    }
+                }
+            }
+        }
+    }
+    println!("rows {rows}, stopped {stopped}");
+    assert_eq!(rows, 32);
+    assert!(stopped > 0, "the sleep rule never acted");
 }

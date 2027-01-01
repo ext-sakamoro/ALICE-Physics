@@ -458,9 +458,23 @@ fn a_planted_tenth_of_a_joule_is_seen() {
     }
     assert!(still.over <= still.tolerance);
     assert!(thrown.over > thrown.tolerance);
-    // The resting overlap still pushes the ball as it leaves, so the rise itself isn't 0.1 J.
-    // What no push, no drop and no set-back accounts for is the plant, all of it.
+    // oracle: the rise by hand, from the masses 1 and 8 kg, g h and the plant alone.
+    // At rest the overlap over h is what hands the weight over: o = 9 g h with the pair's
+    // mass u = 8/9 kg. The ball leaves at v = sqrt(0.2 / 8), so the overlap still pushes
+    // with p = u (o - v) and gives u (o^2 - v^2) / 2. The free step takes 9 (g h)^2 / 2.
+    // The floor stops the lower ball with q = g h + p and gives q (g h - q / 2).
+    let gh = G / 480.0;
+    let (u, o, v) = (8.0 / 9.0, 9.0 * gh, (0.2_f64 / 8.0).sqrt());
+    let q = gh + u * (o - v);
+    let due = 0.1 + 0.5 * u * (o * o - v * v) - 4.5 * gh * gh + q * (gh - 0.5 * q);
+    // Left out above: the contacts' give, 2 c F with F at most the weight of both. It shifts
+    // a push by u or 1 kg times that over h, in the pair and at the floor, before and now.
+    let give = 2.0 * DEFAULT_CONTACT_COMPLIANCE.to_f64() * 9.0 * G;
+    let allowed = 4.0 * give * 480.0 * o;
+    println!("rise by hand {due:.9} J, allowed {allowed:.1e}");
     assert_eq!(thrown.rise.1, 300);
+    assert!((thrown.rise.0 - due).abs() < allowed);
+    // What no push, no drop and no set-back accounts for is the plant, all of it.
     assert!(still.unbooked < 1e-9);
     assert!((thrown.unbooked - 0.1).abs() < 1e-9);
 }
