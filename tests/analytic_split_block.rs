@@ -100,6 +100,25 @@ impl Plain {
         (set_free / self.toughness).powf(0.25)
     }
 
+    /// Whether some lean up to 64 lets two arms split to the block's end hold a ball whose centre
+    /// is `down` below the top: there the bent beams lean at least as much as the contact asks.
+    fn balances_at_the_end(&self, down: f64) -> bool {
+        (1..=512).any(|i| {
+            let lean = 64.0 * (f64::from(i) / 512.0).powi(2);
+            let upright = 1.0 / (1.0 + lean * lean).sqrt();
+            let depth = down + self.radius * lean * upright;
+            let notch = (1.0 - depth.max(0.0) / self.notch_depth).max(0.0);
+            let open = (self.radius * upright - self.notch * notch).max(0.0);
+            let face = if notch > 0.0 {
+                self.notch / self.notch_depth
+            } else {
+                0.0
+            };
+            let arm = self.height - depth + 0.677 * self.arm;
+            depth >= 0.0 && arm > 0.0 && (lean - face) * arm >= 1.5 * open
+        })
+    }
+
     /// Depth, opening and tip at the contact: the face of the block is followed downwards from
     /// the top until the ball's surface leans no more than the edge.
     fn face(&self, down: f64, tip: f64) -> (f64, f64, f64) {
@@ -459,9 +478,15 @@ fn a_block_falls_apart_with_two_thicknesses_left() {
         let first = arms.first_touch().to_f64();
         for i in 1..=60 {
             let down = first + (p.height - first) * f64::from(i) / 60.0;
-            let Some(at) = arms.touch(fix(down), fix(p.cut)) else {
-                // no lean gives a balance, and the contact lies at most a radius below the centre
-                assert!(down + p.radius > p.height, "{p:?} {down}");
+            let found = arms.touch(fix(down), fix(p.cut));
+            // nothing is touched exactly where no lean up to 64 gives a balance
+            assert_eq!(found.is_some(), p.balances_at_the_end(down), "{p:?} {down}");
+            let Some(at) = found else {
+                // by hand: below the notch the arms hold the ball at a lean T with
+                // `T (D + R (1 - sin)) = 3/2 R cos`, `D` what is left of the arm below the ball.
+                // For D <= 0 there is none, for a small D it is T² = R / D, and 64² = 4096
+                let left = p.height + 0.677 * p.arm - down - p.radius;
+                assert!(left < p.radius / 4096.0 * 1.001, "{p:?} {down} {left}");
                 gone += 1;
                 continue;
             };

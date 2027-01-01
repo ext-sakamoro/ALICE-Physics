@@ -35,7 +35,8 @@ use crate::math_util::{held, past};
 const ROUNDS: u32 = 64;
 
 /// The steepest lean looked at once the crack has reached the block's end. The arm gets short
-/// there, and the lean `3 W / (2 C)` passes the one at the first touch.
+/// there, and the lean `3 W / (2 C)` passes the one at the first touch. A balance at a steeper lean
+/// counts as none: less than 1/4096 of the radius is then left of the arm below the ball.
 const STEEPEST_AT_THE_END: i64 = 64;
 /// The give of the material behind the tip, in arm thicknesses.
 const ROOT: (i64, i64) = (677, 1000);
@@ -365,7 +366,8 @@ impl SplitArms {
     }
 
     /// Where the ball touches with its centre `down` below the top and the crack's tip at `tip`
-    /// before. `None` if it does not reach the block, or has passed its lower end.
+    /// before. `None` if it does not reach the block, or if it is so near the lower end that no lean
+    /// up to 64 lets the arms hold it.
     #[must_use]
     pub fn touch(&self, down: Fix128, tip: Fix128) -> Option<SplitTouch> {
         if down <= self.first {
