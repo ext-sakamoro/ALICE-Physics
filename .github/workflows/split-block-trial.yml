@@ -37,6 +37,12 @@ jobs:
       - if: always()
         run: cargo clippy --locked --all-targets -- -D warnings
       - if: always()
+        name: the wasm target that the comparison check needs is there
+        run: |
+          rustup target list --installed
+          rustup target list --installed | grep -cx wasm32-unknown-unknown \
+            || { echo "the target wasm32-unknown-unknown is missing, g2_comparisons would compare nothing there"; exit 1; }
+      - if: always()
         run: python3 scripts/g2_comparisons.py
       - if: always()
         run: cargo fmt --all --check

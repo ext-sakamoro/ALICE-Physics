@@ -7,6 +7,9 @@
 //! | push down without friction | the change of bending and splitting with the way, by differences |
 //! | crack in balance | the energy set free for a length of crack, from the opening between the arms |
 //! | friction | the forces on one contact, resolved by its angle |
+//! | rubbing | the force on the face times the way along the face |
+//! | jammed at the first touch | the friction cone against the corner, or against the notch's face |
+//! | falling apart | the energy of two beams less the splitting of what is left |
 //! | limits | both sides of every one |
 #![cfg(feature = "std")]
 #![allow(
@@ -380,6 +383,127 @@ fn friction_is_the_balance_of_one_contact() {
     }
     println!("compared: moving {free}, jammed {stuck}");
     assert!(free >= 100 && stuck >= 20, "{free} {stuck}");
+}
+
+#[test]
+fn rubbing_is_the_force_along_the_face_times_the_way_along_it() {
+    let mut dice = Dice(37);
+    let (mut free, mut stuck) = (0, 0);
+    for _ in 0..1500 {
+        let mut p = dice.block();
+        p.friction = dice.between(0.01, 2.0);
+        let Ok(arms) = p.arms() else { continue };
+        let first = arms.first_touch().to_f64();
+        let down = first + (p.notch_depth + p.radius) * dice.between(0.02, 1.4);
+        let at = arms
+            .touch(fix(down), fix(p.cut))
+            .expect("below the first touch");
+        let angle = at.lean.to_f64().atan();
+        let press = arms.press(&at).to_f64();
+        // two faces, each slides 1 / cos for a metre of way down or up
+        let along = 2.0 * p.friction / angle.cos();
+        let up = along * press / (angle.cos() + p.friction * angle.sin());
+        assert!(apart(arms.rubbed_up(&at).to_f64(), up) < 1e-9 * up + 1e-12);
+        let sideways = angle.cos() - p.friction * angle.sin();
+        let Some(rubbed) = arms.rubbed_down(&at) else {
+            assert!(sideways < 1e-12, "{p:?} {down} {sideways}");
+            stuck += 1;
+            continue;
+        };
+        let expected = along * press / sideways;
+        assert!(
+            apart(rubbed.to_f64(), expected) < 1e-6 * expected + 1e-9,
+            "{p:?} {down} {rubbed:?} {expected}"
+        );
+        // what goes in and does not rub away bends and splits: 2 P T for a metre
+        let bends = 2.0 * press * at.lean.to_f64();
+        let goes_in = arms.down(&at).expect("not jammed").to_f64();
+        assert!(apart(goes_in - rubbed.to_f64(), bends) < 1e-6 * goes_in + 1e-9);
+        free += 1;
+    }
+    println!("compared: moving {free}, jammed {stuck}");
+    assert!(free >= 100 && stuck >= 20, "{free} {stuck}");
+}
+
+#[test]
+fn a_ball_jams_where_the_friction_cone_holds_it() {
+    let mut dice = Dice(43);
+    // on the top corner and on the notch's face, moving and jammed
+    let mut compared = [[0_u32; 2]; 2];
+    for _ in 0..3000 {
+        let mut p = dice.block();
+        p.notch_depth = p.notch * dice.scaled(0.3, 2.5);
+        // the corner is met at the angle whose sine is the height over the radius
+        let corner = (p.notch / p.radius).acos();
+        let face = (p.notch / p.notch_depth).atan();
+        let limit = (std::f64::consts::FRAC_PI_2 - corner.max(face)).tan();
+        p.friction =
+            limit * (1.0 + dice.scaled(1e-6, 0.5) * if dice.part() < 0.5 { -1.0 } else { 1.0 });
+        let Ok(arms) = p.arms() else { continue };
+        let jammed = p.friction > limit;
+        assert_eq!(arms.jams(), jammed, "{p:?} {limit}");
+        compared[usize::from(face > corner)][usize::from(jammed)] += 1;
+    }
+    println!("compared: corner and face, moving and jammed {compared:?}");
+    assert!(compared.iter().flatten().all(|n| *n >= 50), "{compared:?}");
+}
+
+#[test]
+fn a_block_falls_apart_with_two_thicknesses_left() {
+    let mut dice = Dice(47);
+    let mut blocks = vec![USUAL];
+    blocks.extend((0..400).map(|_| dice.block()));
+    let (mut whole, mut fallen, mut ended) = (0, 0, 0);
+    for p in &blocks {
+        let Ok(arms) = p.arms() else { continue };
+        let first = arms.first_touch().to_f64();
+        for i in 1..=60 {
+            let down = first + (p.height - first) * f64::from(i) / 60.0;
+            let at = arms
+                .touch(fix(down), fix(p.cut))
+                .expect("below the first touch");
+            let tip = at.tip.to_f64();
+            let left = p.height - tip;
+            if apart(left, 2.0 * p.arm) < 1e-9 {
+                continue;
+            }
+            let Some(rest) = arms.falls_apart(&at) else {
+                assert!(left > 2.0 * p.arm, "{p:?} {down} {left}");
+                whole += 1;
+                continue;
+            };
+            assert!(left < 2.0 * p.arm, "{p:?} {down} {left}");
+            let [_, w, _, c, _] = plain(&at);
+            let held = 3.0 * p.bend() * w * w / c.powi(3);
+            let split = p.toughness * p.width * left;
+            assert!(apart(rest.split.to_f64(), split) < 1e-9 * split + 1e-12);
+            assert!(apart(rest.lost.to_f64(), held - split) < 1e-9 * held + 1e-12);
+            fallen += 1;
+            ended += u32::from(left < 1e-12);
+        }
+    }
+    println!("compared: whole {whole}, fallen apart {fallen}, of them split to the end {ended}");
+    assert!(whole >= 1000 && fallen >= 500 && ended >= 100);
+
+    // the usual block by hand, at the moment it falls apart: 3 E I = 2.275 N m², an opening of
+    // 18.3 mm, 9 E I W / (Γ B) = 0.0657 m² and so C = 185.9 mm hold 0.1179 J; the last 20 mm
+    // cost 0.038 J
+    let arms = USUAL.arms().expect("the usual block");
+    let (mut low, mut high) = (0.0, USUAL.height);
+    for _ in 0..50 {
+        let down = f64::midpoint(low, high);
+        let at = arms.touch(fix(down), fix(USUAL.cut)).expect("touches");
+        if arms.falls_apart(&at).is_some() {
+            high = down;
+        } else {
+            low = down;
+        }
+    }
+    let at = arms.touch(fix(high), fix(USUAL.cut)).expect("touches");
+    let rest = arms.falls_apart(&at).expect("falls apart");
+    println!("the usual block: {rest:?}");
+    assert!(apart(rest.split.to_f64(), 0.038) < 1e-6);
+    assert!(apart(rest.lost.to_f64(), 0.0799) < 2e-4);
 }
 
 #[test]

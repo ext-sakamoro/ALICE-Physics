@@ -185,6 +185,15 @@ pub struct SplitTouch {
     pub tip: Fix128,
 }
 
+/// What is left of a block when it falls apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitRest {
+    /// What splitting the last of the block takes (J).
+    pub split: Fix128,
+    /// What the arms held more than that (J): they swing free with it, which the law leaves out.
+    pub lost: Fix128,
+}
+
 fn between(v: Fix128, least: Fix128, most: Fix128) -> Option<Fix128> {
     held(v, most).filter(|v| !past(least, *v))
 }
@@ -456,6 +465,31 @@ impl SplitArms {
     pub fn up(&self, at: &SplitTouch) -> Fix128 {
         let mu = self.block.config.friction;
         self.press(at).double() * (at.lean - mu) / (Fix128::ONE + mu * at.lean)
+    }
+
+    /// What rubs away for a metre of way down (N), `None` if the ball is jammed.
+    #[must_use]
+    pub fn rubbed_down(&self, _at: &SplitTouch) -> Option<Fix128> {
+        None
+    }
+
+    /// What rubs away for a metre of way up (N).
+    #[must_use]
+    pub fn rubbed_up(&self, _at: &SplitTouch) -> Fix128 {
+        Fix128::ZERO
+    }
+
+    /// Whether the ball jams where it first touches: friction holds it there against any force.
+    #[must_use]
+    pub fn jams(&self) -> bool {
+        false
+    }
+
+    /// What is left when the block falls apart, `None` while two arm thicknesses or more are
+    /// ahead of the crack.
+    #[must_use]
+    pub fn falls_apart(&self, _at: &SplitTouch) -> Option<SplitRest> {
+        None
     }
 }
 
