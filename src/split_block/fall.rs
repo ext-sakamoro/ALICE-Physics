@@ -20,6 +20,10 @@
 //! - **近似 (approximations)**: on a way up whose push changes, 32 places are looked at before the
 //!   halving, and a narrower stretch that is paid for can be missed. The place of a stop depends on
 //!   where in its substep it falls, so a finer `h` can miss more in a single drop.
+//! - **Friction that closes on the way** (`μ T ≥ 1`) ends the way before that place. Each part of a
+//!   way is looked at in four places, and a closed stretch so short that it lies between them isn't
+//!   seen: the ball passes it and the heat of rubbing can come out too small, or fall. In the usual
+//!   block with a friction of 0.20 to 0.26 nothing closes.
 //! - **検証 (validation)**: `tests/analytic_split_fall.rs`.
 //! - **段 (tiers)**: L0 only.
 
@@ -120,11 +124,13 @@ struct Edge {
 
 /// A way to a place: the tip, the arms' energy and the rubbing when the ball gets there.
 #[derive(Clone, Copy)]
-struct Way {
-    down: Fix128,
-    tip: Fix128,
-    energy: Fix128,
-    rubbed: Fix128,
+pub(super) struct Way {
+    pub(super) down: Fix128,
+    pub(super) tip: Fix128,
+    pub(super) energy: Fix128,
+    pub(super) rubbed: Fix128,
+    /// The first place asked at which friction closes: the way ends before it
+    pub(super) barred: Option<Fix128>,
 }
 
 /// The places on a way, in order.
@@ -150,6 +156,8 @@ struct Substep<'a> {
     held: Fix128,
     /// Whether the others changed the speed down
     struck: bool,
+    /// Whether friction closed on a part of a way down and opened again further on
+    shut: Cell<bool>,
 }
 
 fn square(x: Fix128) -> Fix128 {
@@ -169,6 +177,81 @@ fn signed(magnitude: Fix128, sign: Fix128) -> Fix128 {
 fn both(a: Fix128, b: Fix128) -> Fix128 {
     let most = a.max(b);
     most * (Fix128::ONE + square(a.min(b) / most)).sqrt()
+}
+
+/// The last place that is paid for between two, of which the first is and the second isn't. `owed` is
+/// what each is short of, and `look` goes from the first to a place and says the same of it.
+///
+/// Friction that closes ends a way at a jump, which only halving finds to the last place. The
+/// nearest closed place that any look has met is the far end from then on: a closed stretch can slip
+/// between the places that another look asks.
+pub(super) fn end_of_way(
+    [at, next]: [&Way; 2],
+    owed: [Fix128; 2],
+    look: impl Fn(Fix128) -> (Way, Fix128),
+) -> Way {
+    let zero = Fix128::ZERO;
+    let closed = Cell::new(next.barred);
+    let meet = |way: &Way| {
+        if let Some(place) = way.barred {
+            closed.set(Some(
+                closed.get().map_or(place, |nearest| nearest.min(place)),
+            ));
+        }
+    };
+    let long = next.down - at.down;
+    if owed[0] <= zero && long > zero && closed.get().is_none() {
+        // counted back from `next`, so that the value falls
+        let unpaid = |back| {
+            let (way, owes) = look(next.down - back);
+            meet(&way);
+            owes
+        };
+        let back = close_in(unpaid, [(zero, owed[1]), (long, owed[0])], NEAR, ROUNDS);
+        if let Some(mut back) = back.filter(|_| closed.get().is_none()) {
+            // never a place that isn't paid for
+            let mut more = Fix128::from_raw(0, 1 << 8);
+            #[cfg(all(test, feature = "std"))]
+            super::tally::asked_back();
+            loop {
+                if long <= back {
+                    return *at;
+                }
+                let (way, owes) = look(next.down - back);
+                if owes <= zero {
+                    return way;
+                }
+                meet(&way);
+                if closed.get().is_some() {
+                    break;
+                }
+                #[cfg(all(test, feature = "std"))]
+                super::tally::stepped_back();
+                back = back + more;
+                more = more.double().double();
+            }
+        }
+    }
+    #[cfg(all(test, feature = "std"))]
+    super::tally::halved_alone();
+    let (mut low, mut high) = (at.down, closed.get().unwrap_or(next.down));
+    for _ in 0..ROUNDS {
+        let middle = (low + high).half();
+        let (way, owes) = look(middle);
+        if owes <= zero {
+            low = middle;
+        } else {
+            high = way.barred.unwrap_or(middle);
+            if high <= low {
+                low = at.down;
+            }
+        }
+    }
+    if low == at.down {
+        *at
+    } else {
+        look(low).0
+    }
 }
 
 impl SplitBall {
@@ -193,7 +276,30 @@ impl SplitBall {
     }
 }
 
+/// What a ball above the block brings into the next substep.
+pub(super) struct Approach {
+    /// The speed a free fall from rest over the same height would touch with (m/s)
+    pub(super) speed: Fix128,
+    /// The farthest that substep can carry it (m)
+    pub(super) way: Fix128,
+}
+
 impl SplitArms {
+    /// Depth of the centre at the first touch, `across` off the middle (m).
+    pub(super) fn first_at(&self, across: Fix128) -> Fix128 {
+        self.edge(across).first
+    }
+
+    /// What the arms hold with the ball where it is (J).
+    pub(super) fn energy_with(&self, ball: &SplitBall) -> Fix128 {
+        self.grip_of(ball).energy
+    }
+
+    /// Depth of the tip in balance with the ball where it is, or the tip there is if it is deeper.
+    pub(super) fn tip_with(&self, ball: &SplitBall) -> Fix128 {
+        self.grip_of(ball).tip
+    }
+
     fn edge(&self, across: Fix128) -> Edge {
         let (a, zero) = (self, Fix128::ZERO);
         let c = &a.block.config;
@@ -242,6 +348,20 @@ impl SplitArms {
 }
 
 impl SplitFall {
+    /// What `ball` brings into the next substep with a push of `push` down, its store given back.
+    pub(super) fn approach(&self, ball: &SplitBall, push: Fix128) -> Approach {
+        let (g, h) = (self.gravity, self.substep);
+        let speed = ball.speed_down + push;
+        let count = self.count(speed) + ball.store / self.arms.mass;
+        let half = (g * h).half();
+        let root = (square(half) + count.double()).sqrt();
+        let height = self.arms.first_at(ball.across) - ball.down;
+        Approach {
+            speed: (count + g * height).double().sqrt(),
+            way: h * (half + signed(root, speed + half)),
+        }
+    }
+
     /// A ball falls under `gravity` (m/s², downwards) onto the block, in substeps of `substep` (s).
     ///
     /// # Errors
@@ -326,7 +446,17 @@ impl SplitFall {
 
     /// One substep. `push` is what the others changed of the speed since the last one: down,
     /// across and along (m/s).
-    pub fn step(&self, ball: &mut SplitBall, push: [Fix128; 3]) {
+    ///
+    /// Where friction closes, `μ T ≥ 1`, no force brings the ball on, and its way ends before that
+    /// place. True if a part of the way the step looked at was seen to close and to open again.
+    /// [`with_ball`](super::SplitBlock::with_ball) rules that out for a ball that doesn't slide
+    /// along the width. One that does takes its friction back while it slows down. The law wasn't
+    /// compared there.
+    ///
+    /// Each part is looked at in four places. A closed stretch so short that it lies between them
+    /// isn't seen: the ball passes it, and rubs off less there than it would.
+    #[must_use]
+    pub fn step(&self, ball: &mut SplitBall, push: [Fix128; 3]) -> bool {
         let [down, across, along] = push;
         self.struck_by(
             ball,
@@ -336,14 +466,14 @@ impl SplitFall {
         match ball.at {
             SplitPlace::Off | SplitPlace::Through | SplitPlace::Missed => {
                 self.fly(ball, down, across);
-                return;
+                return false;
             }
             SplitPlace::Jammed | SplitPlace::JammedAside => {
                 let motion = square(ball.speed_across) + square(ball.speed_along);
                 ball.lost = ball.lost + self.arms.mass * motion.half();
                 ball.speed_across = Fix128::ZERO;
                 ball.speed_along = Fix128::ZERO;
-                return;
+                return false;
             }
             SplitPlace::Free | SplitPlace::In | SplitPlace::Held => {}
         }
@@ -356,7 +486,7 @@ impl SplitFall {
                 ball.rubbed = ball.rubbed + self.arms.mass * motion;
                 ball.speed_along = Fix128::ZERO;
                 ball.speed_down = Fix128::ZERO;
-                return;
+                return false;
             }
             ball.at = SplitPlace::In;
         }
@@ -370,7 +500,7 @@ impl SplitFall {
         {
             ball.at = SplitPlace::Missed;
             self.fly(ball, down, Fix128::ZERO);
-            return;
+            return false;
         }
         if above && !outside {
             // it got to the touch sideways: what its motion is short of standing still goes into
@@ -393,15 +523,17 @@ impl SplitFall {
             core::mem::swap(&mut keep, &mut ball.store);
         }
         let from = ball.down;
-        Substep {
+        let mut way = Substep {
             fall: self,
             held: self.arms.grip_at(ball, &edge, ball.down, ball.tip).energy,
             ball: &mut *ball,
             edge,
             friction: c.friction * share_down,
             struck: !down.is_zero(),
-        }
-        .run(down);
+            shut: Cell::new(false),
+        };
+        way.run(down);
+        let shut = way.shut.get();
         ball.store = ball.store + keep;
         if ball.at == SplitPlace::Jammed && !ball.across.is_zero() {
             ball.at = SplitPlace::JammedAside;
@@ -416,6 +548,7 @@ impl SplitFall {
         if inside && !ball.speed_along.is_zero() {
             self.slide(ball, from, share_down, share_along);
         }
+        shut
     }
 
     /// `v²/2 + g h v/2`, motion for each kilogram as the step counts it.
@@ -646,6 +779,7 @@ impl Substep<'_> {
             tip: self.ball.tip,
             energy: zero,
             rubbed: zero,
+            barred: None,
         };
         let left = -self.unpaid(&touch, count) * mass;
         if left.is_negative() {
@@ -822,6 +956,10 @@ impl Substep<'_> {
             }
             far = far.half();
         }
+        // seen only after a push, on a ball with hardly a store where the arms just carry its weight: it
+        // stands still, and the others pay what that is short of
+        #[cfg(all(test, feature = "std"))]
+        super::tally::no_way_left();
         false
     }
 
@@ -955,36 +1093,47 @@ impl Substep<'_> {
         (low < runs && runs < high).then_some(runs)
     }
 
-    /// From one place to the next, the rubbing summed at three places between them.
+    /// From one place to the next, the rubbing summed at three places between them. On a way down
+    /// the first of the four places at which friction closes bars it.
     fn go(&self, from: &Way, to: Fix128) -> Way {
         let one = Fix128::ONE;
         let mu = self.friction;
         let down = to > from.down;
+        let most = one - Fix128::from_ratio(1, 1_000_000_000);
+        let closed = |grip: &Grip| down && mu * grip.lean >= most && grip.energy > Fix128::ZERO;
         let grip = self.grip(to, from.tip);
-        let way = Way {
+        let middle = (from.down + to).half();
+        let reach = Fix128::from_ratio(3, 5).sqrt() * (to - from.down).half();
+        let mut way = Way {
             down: to,
             tip: grip.tip,
             energy: grip.energy,
             rubbed: Fix128::from_int(BARRED),
+            barred: None,
         };
-        let firm = mu * grip.lean >= one - Fix128::from_ratio(1, 1_000_000_000);
-        if down && firm && grip.energy > Fix128::ZERO {
-            return way;
-        }
-        let middle = (from.down + to).half();
-        let reach = Fix128::from_ratio(3, 5).sqrt() * (to - from.down).half();
         let mut force = Fix128::ZERO;
         for (place, part) in [(middle - reach, 5), (middle, 8), (middle + reach, 5)] {
             let grip = self.grip(place, from.tip);
-            let give = mu * grip.lean;
-            let rubbed = grip.press.double() * mu * (one + square(grip.lean))
-                / if down { one - give } else { one + give };
-            force = force + rubbed * Fix128::from_ratio(part, 18);
+            if closed(&grip) {
+                way.barred = way.barred.or(Some(place));
+            } else if way.barred.is_some() {
+                self.shut.set(true);
+            } else {
+                let give = mu * grip.lean;
+                let rubbed = grip.press.double() * mu * (one + square(grip.lean))
+                    / if down { one - give } else { one + give };
+                force = force + rubbed * Fix128::from_ratio(part, 18);
+            }
         }
-        Way {
-            rubbed: from.rubbed + force * (to - from.down).abs(),
-            ..way
+        if closed(&grip) {
+            way.barred = way.barred.or(Some(to));
+        } else if way.barred.is_some() {
+            self.shut.set(true);
         }
+        if way.barred.is_none() {
+            way.rubbed = from.rubbed + force * (to - from.down).abs();
+        }
+        way
     }
 
     const fn nowhere(&self) -> Way {
@@ -993,6 +1142,7 @@ impl Substep<'_> {
             tip: self.ball.tip,
             energy: self.held,
             rubbed: Fix128::ZERO,
+            barred: None,
         }
     }
 
@@ -1031,60 +1181,12 @@ impl Substep<'_> {
 
     /// The last place from `at` on that is paid for, before `next`, which isn't.
     fn last_paid(&self, at: &Way, next: &Way, count: Fix128) -> Way {
-        let zero = Fix128::ZERO;
-        let owed = self.unpaid(at, count);
-        // a place at which friction closes ends the way at a jump, and only halving finds that to the
-        // last place
-        let barred = Cell::new(next.rubbed >= Fix128::from_int(BARRED));
-        if owed <= zero && next.down > at.down && !barred.get() {
-            // counted back from `next`, so that the value falls
-            let ends = [
-                (zero, self.unpaid(next, count)),
-                (next.down - at.down, owed),
-            ];
-            let unpaid = |back| {
-                let way = self.go(at, next.down - back);
-                barred.set(barred.get() || way.rubbed >= Fix128::from_int(BARRED));
-                self.unpaid(&way, count)
-            };
-            let back = close_in(unpaid, ends, NEAR, ROUNDS).filter(|_| !barred.get());
-            if let Some(back) = back {
-                // never a place that isn't paid for
-                let way = next.down - at.down;
-                let (mut back, mut more) = (back, Fix128::from_raw(0, 1 << 8));
-                #[cfg(all(test, feature = "std"))]
-                super::tally::asked_back();
-                loop {
-                    if way <= back {
-                        return *at;
-                    }
-                    let found = self.go(at, next.down - back);
-                    if self.unpaid(&found, count) <= zero {
-                        return found;
-                    }
-                    #[cfg(all(test, feature = "std"))]
-                    super::tally::stepped_back();
-                    back = back + more;
-                    more = more.double().double();
-                }
-            }
-        }
-        #[cfg(all(test, feature = "std"))]
-        super::tally::halved_alone();
-        let (mut low, mut high) = (at.down, next.down);
-        for _ in 0..ROUNDS {
-            let middle = (low + high).half();
-            if self.unpaid(&self.go(at, middle), count) <= zero {
-                low = middle;
-            } else {
-                high = middle;
-            }
-        }
-        if low == at.down {
-            *at
-        } else {
-            self.go(at, low)
-        }
+        let look = |place| {
+            let way = self.go(at, place);
+            (way, self.unpaid(&way, count))
+        };
+        let owed = [self.unpaid(at, count), self.unpaid(next, count)];
+        end_of_way([at, next], owed, look)
     }
 
     /// Goes a way and books it. What is left of `count` is lost.
@@ -1109,12 +1211,13 @@ impl Substep<'_> {
             ball.others = ball.others - motion;
             motion = Fix128::ZERO;
         }
-        let have = motion + ball.store;
-        let rest = if have.is_negative() {
-            have
-        } else {
-            (have - self.fall.store()).max(Fix128::ZERO)
-        };
+        let mut have = motion + ball.store;
+        if have.is_negative() {
+            // only after a change of gravity or of the substep, which weigh the same motion anew
+            ball.others = ball.others - have;
+            have = Fix128::ZERO;
+        }
+        let rest = (have - self.fall.store()).max(Fix128::ZERO);
         ball.rubbed = ball.rubbed + rest;
         ball.store = have - rest;
         ball.speed_down = Fix128::ZERO;

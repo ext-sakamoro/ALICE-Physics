@@ -32,7 +32,12 @@ use crate::math::Fix128;
 use crate::math_util::{held, past};
 
 mod fall;
+mod resident;
 pub use fall::{SplitBall, SplitFall, SplitPlace};
+pub use resident::{
+    SplitBlockParticipant, SplitLedger, SplitOutside, SplitReason, SplitRefusal,
+    SPLIT_BLOCK_OBS_DOWN, SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
+};
 
 /// Rounds of the search for the place of contact.
 const ROUNDS: u32 = 64;
@@ -91,10 +96,19 @@ pub enum SplitBlockError {
     Radius,
     /// The ball would open the arms by more than a tenth of their length on each side.
     Bent,
+    /// Friction lets the ball in and would hold it against any force deeper down: see
+    /// [`SplitBlock::with_ball`].
+    Closing,
     /// Gravity doesn't point down, or is over 1000 m/s².
     Gravity,
     /// A substep is longer than 1/240 s, or shorter than 10⁻⁵ s.
     Substep,
+    /// The block would be more than 1000 km from 0.
+    Place,
+    /// The block has a ball already.
+    Listed,
+    /// A hand can't let the ball go so deep: see [`SplitArms::deepest_by_hand`].
+    Deep,
 }
 
 impl SplitBlockError {
@@ -108,8 +122,11 @@ impl SplitBlockError {
             Self::Mass => "mass",
             Self::Radius => "size",
             Self::Bent => "bent",
+            Self::Closing => "closing",
             Self::Gravity => "gravity",
             Self::Substep => "substep",
+            Self::Listed => "listed",
+            Self::Deep => "deep",
             _ => return None,
         })
     }
@@ -133,8 +150,12 @@ impl core::fmt::Display for SplitBlockError {
             Self::Mass => "a ball weighs 1e-5 to 1e4 kg",
             Self::Radius => "a ball's radius is at most 1 m and more than half the notch's opening",
             Self::Bent => "the ball is too large for these arms: it would open them by more than a tenth of their length",
+            Self::Closing => "friction would let the ball in and bar its way deeper down: take less friction",
             Self::Gravity => "gravity has to point down and be at most 1000 m/s^2",
             Self::Substep => "a substep is 1e-5 s at least and at most 1/240 s: take more substeps a frame",
+            Self::Place => "the block stands at most 1000 km from 0, and its ball at most 4000 km from it",
+            Self::Listed => "the block has a ball already: take it off the list first",
+            Self::Deep => "a hand can't let the ball go so deep: the block would fall apart at once",
         })
     }
 }
@@ -407,6 +428,10 @@ impl SplitBlock {
 
     /// The arms with a ball of `mass` (kg) and `radius` (m) between them.
     ///
+    /// Friction that lets the ball in and bars its way at any place further down is refused, at
+    /// every depth and up to an arm's thickness off the middle. Friction that bars the way all
+    /// along the notch's face is not: then the ball jams where it first touches.
+    ///
     /// # Errors
     ///
     /// [`SplitBlockError`] for the first limit that is broken.
@@ -434,6 +459,9 @@ impl SplitBlock {
         if past(stress, c.strength) {
             return Err(E::Weak);
         }
+        if self.closes(radius) {
+            return Err(E::Closing);
+        }
         let rise = (radius * radius - c.notch * c.notch).sqrt();
         let (corner, face) = (rise / c.notch, c.notch / c.notch_depth);
         let first = if corner > face {
@@ -449,6 +477,51 @@ impl SplitBlock {
             steepest: corner.max(face) + Fix128::ONE,
             first,
         })
+    }
+
+    /// Whether friction closes, `μ T ≥ 1`, at a place the ball gets to after its first touch.
+    fn closes(&self, radius: Fix128) -> bool {
+        let c = &self.config;
+        // a hair early, as the step takes a way for barred
+        let most = Fix128::ONE - Fix128::from_ratio(1, 1_000_000_000);
+        let face = c.notch / c.notch_depth;
+        let arm = c.cut - c.notch_depth + self.root;
+        // in the slit below the notch the faces don't lean by themselves, and the arm has no other
+        // least length than the one in balance
+        let slit = self.steepest_later(radius, Fix128::ZERO, Fix128::ZERO);
+        c.friction * slit >= most
+            || (c.friction * face < Fix128::ONE
+                && c.friction * self.steepest_later(radius, face, arm) >= most)
+    }
+
+    /// The most the contact can lean after the first touch on a face that leans by `face` itself,
+    /// with arms of `shortest` (m) at least.
+    ///
+    /// The bent arm adds `3 l / (2 C)` with `l = W + e² / W`, or `W + e` once one arm is free, at
+    /// an opening `W` and a ball `e` off the middle. `W` is at most `R / √(1 + T²)` and `e` an
+    /// arm's thickness `H`, so `l` is at most the larger of `2 H` and `W + H² / W`. `C` is at
+    /// least the arm in balance at `l² / 2`. More lean leaves a smaller `W`, so there is one root.
+    fn steepest_later(&self, radius: Fix128, face: Fix128, shortest: Fix128) -> Fix128 {
+        let (one, two) = (Fix128::ONE, Fix128::from_int(2));
+        let thick = self.config.arm;
+        let (mut low, mut high) = (Fix128::ZERO, Fix128::from_int(1000));
+        for _ in 0..64 {
+            let lean = (low + high).half();
+            let open = radius / (one + lean * lean).sqrt();
+            let long = if open > thick {
+                open + thick * thick / open
+            } else {
+                thick.double()
+            };
+            // (reach² l² / 2)^¼
+            let arm = (self.balance(long) / two.sqrt().sqrt()).max(shortest);
+            if lean < face + long * Fix128::from_ratio(3, 2) / arm {
+                low = lean;
+            } else {
+                high = lean;
+            }
+        }
+        high
     }
 
     /// The length of arms open by `open` on each side that the crack is in balance with.
@@ -641,6 +714,10 @@ impl SplitArms {
     /// The edge has three pieces: the top corner, the face of the notch and the slit below it. The
     /// leans at which the contact gets from one to the next follow from the place alone. Between
     /// them what is looked for has no jump, and [`close_in`] finds it.
+    ///
+    /// Above the slit no contact leans less than the face does unbent. Where the ball would lean
+    /// less there may be nothing it touches yet, and a crack in balance has no arm there: that
+    /// says nothing of the leans beyond.
     fn search(
         &self,
         down: Fix128,
@@ -659,13 +736,21 @@ impl SplitArms {
         if down.is_negative() {
             low = self.lean_at(-down).map_or(limit, |lean| lean.min(limit));
         }
+        let mut end = None;
+        if !slit {
+            low = low.max(self.face()).min(limit);
+            end = self.lean_at(depth - down).filter(|end| *end < limit);
+            if let Some(past) = end.filter(|end| *end <= low) {
+                (low, slit) = (past, true);
+            }
+        }
         let mut at_low = more(low, slit);
         if at_low <= zero {
             return at(low);
         }
         let mut high = None;
         if !slit {
-            if let Some(end) = self.lean_at(depth - down).filter(|end| *end < limit) {
+            if let Some(end) = end {
                 let face = more(end, false);
                 if face <= zero {
                     high = Some((end, face));
@@ -696,13 +781,22 @@ impl SplitArms {
             let lean = (low + high).half();
             let depth = self.place(down, lean).0;
             let slit = depth >= self.block.config.notch_depth;
-            if depth.is_negative() || self.steeper(down, tip, aside, lean, slit) > Fix128::ZERO {
+            let early = !slit && lean < self.face();
+            if depth.is_negative()
+                || early
+                || self.steeper(down, tip, aside, lean, slit) > Fix128::ZERO
+            {
                 low = lean;
             } else {
                 high = lean;
             }
         }
         (low + high).half()
+    }
+
+    /// The lean of the notch's face while the arm is straight.
+    fn face(&self) -> Fix128 {
+        self.block.config.notch / self.block.config.notch_depth
     }
 
     /// Depth of the contact and the opening there, for a ball that touches at `lean`.
@@ -735,7 +829,7 @@ impl SplitArms {
         let c = &b.config;
         let (depth, open) = self.place(down, lean);
         let arm = tip.map_or_else(|| b.balance(spread(open, aside)), |t| t - depth + b.root);
-        let face = if slit { zero } else { c.notch / c.notch_depth };
+        let face = if slit { zero } else { self.face() };
         // 3 W / (2 C), without a division by an arm of no length
         lever(open, aside) * Fix128::from_ratio(3, 2) - (lean - face) * arm.max(zero)
     }
@@ -832,6 +926,85 @@ impl SplitArms {
     pub fn may_let_go(&self, down: Fix128, tip: Fix128) -> bool {
         let c = &self.block.config;
         tip + c.arm * Fix128::from_int(LAST) <= c.height && down <= self.deepest_by_hand()
+    }
+
+    /// The most [`Self::coarse_miss`] may be (m).
+    pub const MAX_MISS: Fix128 = Fix128::from_raw(0, 0x00d8_44d0_13a9_2a30);
+
+    /// The most the crack's end can be off by because the ball stops somewhere within a substep of
+    /// `substep` (s), in metres: `(2/3) h² (Γ B / m) r² f`, with `r` how far the tip runs for each
+    /// metre of the ball and `f = (1 + μ / T) / (1 − μ T)`. The larger of the two places where
+    /// the crack can begin to go on counts: on the notch's face and on the top corner.
+    #[must_use]
+    pub fn coarse_miss(&self, substep: Fix128) -> Fix128 {
+        let b = &self.block;
+        let c = &b.config;
+        let (one, int) = (Fix128::ONE, Fix128::from_int);
+        let barred = int(1_000_000);
+        let pull = c.toughness * c.width / self.mass * substep * substep * Fix128::from_ratio(2, 3);
+        let miss = |lean: Fix128, run: Fix128| {
+            let left = one - c.friction * lean;
+            if left <= Fix128::from_ratio(1, 1_000_000) {
+                return barred;
+            }
+            (pull * run * run * (one + c.friction / lean) / left).min(barred)
+        };
+        // on the face the contact wanders down with the ball
+        let arm = c.cut - c.notch_depth + b.root;
+        let open = arm * arm / b.reach;
+        let lean = c.notch / c.notch_depth + (open * Fix128::from_ratio(3, 2)) / arm;
+        let slant = one + lean * lean;
+        let bow = self.radius * Fix128::from_ratio(3, 2) / (b.reach * slant * slant.sqrt());
+        let run = one
+            + (one + bow) * (b.reach * lean / arm - Fix128::from_ratio(3, 2))
+                / (int(2) + bow * Fix128::from_ratio(3, 2));
+        let face = miss(lean, run);
+        // on the corner it stays, as long as the ball leans steeper there
+        let arm = c.cut + b.root;
+        let across = c.notch + arm * arm / b.reach;
+        if across >= self.radius {
+            return face;
+        }
+        let corner = (self.radius * self.radius - across * across).sqrt() / across;
+        if corner <= c.notch / c.notch_depth + (arm * Fix128::from_ratio(3, 2)) / b.reach {
+            return face;
+        }
+        face.max(miss(corner, b.reach * corner / arm.double()))
+    }
+
+    /// Whether the crack needs hardly more force than the ball weighs under `gravity` (m/s²):
+    /// `1 ≤ F / W < 1 + u² / (8 g (3.3 mm − g h² / 2))` with `h` = 1/240 s and `u = g h`, whatever
+    /// the substep is. Below 1 the weight alone splits the block.
+    #[must_use]
+    pub fn near_balance(&self, gravity: Fix128) -> bool {
+        let b = &self.block;
+        let c = &b.config;
+        let (one, int) = (Fix128::ONE, Fix128::from_int);
+        // T⁴ (1 + T²) = (3 R / 4)² Γ B / (E I) = (9 R / (4 reach))²
+        let want = self.radius * Fix128::from_ratio(9, 4) / b.reach;
+        let (mut low, mut high) = (Fix128::ZERO, int(10));
+        for _ in 0..ROUNDS {
+            let lean = (low + high).half();
+            if lean * lean * (one + lean * lean).sqrt() < want {
+                low = lean;
+            } else {
+                high = lean;
+            }
+        }
+        let lean = (low + high).half();
+        let left = one - c.friction * lean;
+        if left <= Fix128::ZERO {
+            return false;
+        }
+        let need = c.toughness * c.width * (one + c.friction / lean) / left;
+        let weight = self.mass * gravity;
+        let h = Fix128::from_ratio(1, 240);
+        let room = Self::MAX_MISS - gravity * h * h.half();
+        // gravity so strong that one substep's fall is past the room: near at any force over it
+        if need < weight {
+            return false;
+        }
+        room <= Fix128::ZERO || (need - weight) * int(8) * room < weight * gravity * h * h
     }
 
     /// What the two arms hold by being bent (J).

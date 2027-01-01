@@ -2,7 +2,8 @@
 //!
 //! | what | expected from |
 //! |---|---|
-//! | places, speeds, tip and everything booked, in 23 scenes | a separate program of the same step in double precision, `tests/data/split_fall.tsv`, written before this step was compiled |
+//! | places, speeds, tip and everything booked, in 75 scenes | a separate program of the same step in double precision, `tests/data/split_fall.tsv`, written before this step was compiled |
+//! | balls that slide along the width, in 60 scenes | the same program, `tests/data/split_fall_shut.tsv` |
 //! | the books | motion, height, what the arms hold and all that was booked, added up here |
 //! | a ball that turns in the air at `-g h / 2` | the way of a free ball, `h (v + g h)` |
 //! | the longest substep | 1/240 s, compared exactly |
@@ -165,8 +166,9 @@ impl Scene {
     fn step(&mut self) {
         let push = self.pushes.iter().find(|p| p.0 == self.done);
         let push = push.map_or(Fix128::ZERO, |p| fix(p.1));
-        self.fall
-            .step(&mut self.ball, [push, Fix128::ZERO, Fix128::ZERO]);
+        let push = [push, Fix128::ZERO, Fix128::ZERO];
+        let way = self.fall.step(&mut self.ball, push);
+        assert!(!way, "{}, substep {}: shut in", self.name, self.done);
         self.done += 1;
     }
 }
@@ -221,7 +223,7 @@ fn the_step_gives_the_figures_of_a_separate_program() {
     println!("  books: off by {books:.1e} J at most");
     assert!(red.is_empty(), "{:#?}", &red[..red.len().min(40)]);
     assert!(books < 1.0e-12, "books off by {books:.1e} J");
-    assert_eq!((scenes, rows, compared), (66, 2374, 28_488));
+    assert_eq!((scenes, rows, compared), (75, 2751, 33_012));
 }
 
 /// `g² / 4 + 2 c / h²` is 0 at a speed of exactly `-g h / 2`, and rounding puts it below 0 at most
@@ -237,7 +239,7 @@ fn a_ball_that_turns_in_the_air_falls_its_free_way() {
                 let speed = (fix(g) * h).half();
                 let speed = Fix128::from_raw(0, 1) * Fix128::from_int(last) - speed;
                 let mut ball = fall.start(fix(-0.1), speed);
-                fall.step(&mut ball, [Fix128::ZERO; 3]);
+                assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
                 // a free ball goes h (v + g h), here g h² / 2
                 let h = h.to_f64();
                 let want = g * h * h / 2.0;
@@ -264,7 +266,7 @@ fn a_very_fast_ball_above_the_block_isnt_slowed() {
         for speed in [1.0e3, 1.0e6, 2.0e7, 1.0e8, -1.0e3, -2.0e7, -1.0e8] {
             let from = Fix128::from_int(-10_000_000);
             let mut ball = fall.start(from, fix(speed));
-            fall.step(&mut ball, [Fix128::ZERO; 3]);
+            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
             let (way, pace) = (ball.down - from, ball.speed_down);
             let after = fix(speed) + fix(9.81) * h;
             // the root of v² is right to its last place, which h then makes smaller
@@ -333,7 +335,7 @@ fn a_straight_ball_stays_straight() {
         let fall = SplitFall::new(&usual(), fix(9.81), substep(a_frame)).unwrap();
         let mut ball = fall.start(fix(-0.02), fix(1.7));
         for _ in 0..30 * a_frame {
-            fall.step(&mut ball, [Fix128::ZERO; 3]);
+            assert!(!fall.step(&mut ball, [Fix128::ZERO; 3]));
             let sideways = [ball.across, ball.along, ball.speed_across, ball.speed_along];
             assert_eq!(sideways, [Fix128::ZERO; 4]);
         }
@@ -341,4 +343,90 @@ fn a_straight_ball_stays_straight() {
         touched += 1;
     }
     assert_eq!(touched, 4);
+}
+
+/// Drops that slide along the width too, written by the same separate program. Without a part that
+/// is seen to close and to open again, a scene's rows are those of the step as it was compared. With
+/// one they follow the rule that the first closed place bars the way, and a line with `!` has what
+/// the step without that rule gives in the first substep that differs. The last word of a scene line
+/// are the substeps with such a part.
+const SHUT: &str = include_str!("data/split_fall_shut.tsv");
+
+/// oracle: both directions. Where the step says nothing it gives the compared figures, and where it
+/// leaves them it says so; it says so nowhere else.
+#[test]
+fn a_ball_shut_in_on_the_way_stops_there_and_it_is_said() {
+    let mut compared = 0;
+    // scenes, with such a part, and those in which the step without the rule goes elsewhere
+    let (mut scenes, mut shut, mut elsewhere) = (0, 0, 0);
+    let mut red: Vec<String> = Vec::new();
+    let (mut worst, mut books) = (0.0_f64, 0.0_f64);
+    let mut scene: Option<Scene> = None;
+    let mut marks: Vec<u32> = Vec::new();
+    let mut other: Option<(u32, Vec<f64>)> = None;
+    for line in SHUT.lines() {
+        let words: Vec<&str> = line.split('\t').collect();
+        let numbers = || words[2..].iter().map(|w| w.parse::<f64>().unwrap());
+        match words[0] {
+            "@" => {
+                scene = Some(Scene::new(line));
+                marks = words[22]
+                    .split(',')
+                    .filter_map(|n| n.parse().ok())
+                    .collect();
+                other = None;
+                scenes += 1;
+                shut += u32::from(!marks.is_empty());
+                continue;
+            }
+            "!" => {
+                let at = words[1].parse().unwrap();
+                assert!(marks.first().is_some_and(|m| *m <= at), "{line}");
+                other = Some((at, numbers().collect()));
+                continue;
+            }
+            _ => {}
+        }
+        let scene = scene.as_mut().expect("a scene before its rows");
+        let at: u32 = words[0].parse().unwrap();
+        let (name, before) = (&scene.name, scene.ball.rubbed);
+        let said = scene.fall.step(&mut scene.ball, [Fix128::ZERO; 3]);
+        if said != marks.contains(&at) {
+            red.push(format!("{name}, substep {at}: shut in {said}"));
+        }
+        if scene.ball.at != place(words[1]) {
+            red.push(format!("{name}, substep {at}: {:?}", scene.ball.at));
+        }
+        assert!(
+            scene.ball.rubbed >= before,
+            "{name}, substep {at}: heat fell"
+        );
+        let off = (scene.fall.total(&scene.ball) - scene.total).to_f64().abs();
+        books = books.max(off);
+        let got = figures(&scene.ball).map(Fix128::to_f64);
+        for (k, (got, want)) in got.iter().zip(numbers()).enumerate() {
+            let off = (got - want).abs();
+            worst = worst.max(off);
+            compared += 1;
+            if off > NEAR {
+                red.push(format!(
+                    "{name}, substep {at}: {} {got} for {want}",
+                    NAMES[k]
+                ));
+            }
+        }
+        if let Some((_, without)) = other.take_if(|o| o.0 == at) {
+            let far = got.iter().zip(&without).any(|(a, b)| (a - b).abs() > NEAR);
+            assert!(far, "{name}, substep {at}: the rule changed nothing");
+            elsewhere += 1;
+        }
+    }
+    println!(
+        "scenes {scenes}, shut in {shut}, elsewhere without the rule {elsewhere}, compared \
+         {compared}, off by {worst:.1e} at most, books by {books:.1e} J, red {}",
+        red.len()
+    );
+    assert!(red.is_empty(), "{:#?}", &red[..red.len().min(40)]);
+    assert!(books < 1.0e-12, "books off by {books:.1e} J");
+    assert_eq!((scenes, shut, elsewhere, compared), (60, 13, 9, 10_656));
 }

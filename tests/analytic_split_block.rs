@@ -10,6 +10,7 @@
 //! | rubbing | the force on the face times the way along the face |
 //! | jammed at the first touch | the friction cone against the corner, or against the notch's face |
 //! | falling apart | the energy of two beams less the splitting of what is left |
+//! | friction that closes later | the leans along the whole way, by the walk down the block's own face |
 //! | limits | both sides of every one |
 #![cfg(feature = "std")]
 #![allow(
@@ -237,9 +238,13 @@ fn a_ball_touches_where_it_leans_like_the_edge() {
     let mut dice = Dice(11);
     // at the top corner, on the notch's face, at its lower corner, on the arm below
     let mut seen = [0_u32; 4];
-    let mut grown = 0_u32;
-    for _ in 0..3000 {
-        let p = dice.block();
+    let (mut grown, mut face_first) = (0_u32, 0_u32);
+    for i in 0..3000 {
+        let mut p = dice.block();
+        if i % 3 == 0 {
+            // a flat notch: the ball meets its face before its corner
+            p.notch_depth = p.notch * dice.scaled(0.25, 0.7);
+        }
         let Ok(arms) = p.arms() else { continue };
         let first = arms.first_touch().to_f64();
         let down = first + (p.notch_depth + p.radius) * dice.scaled(1e-4, 1.5);
@@ -261,6 +266,8 @@ fn a_ball_touches_where_it_leans_like_the_edge() {
         // the contact lies on the ball
         assert!(apart(d - down, p.radius * t / t.hypot(1.0)) < 1e-12);
         grown += u32::from(end > tip + 1e-9);
+        let corner = (p.radius * p.radius - p.notch * p.notch).sqrt() / p.notch;
+        face_first += u32::from(end > tip + 1e-9 && p.notch / p.notch_depth > corner);
         seen[if d < 1e-12 {
             0
         } else if apart(d, p.notch_depth) < 1e-12 {
@@ -269,10 +276,13 @@ fn a_ball_touches_where_it_leans_like_the_edge() {
             1 + 2 * usize::from(d > p.notch_depth)
         }] += 1;
     }
-    println!("compared by place {seen:?}, with the crack going on {grown}");
+    println!(
+        "compared by place {seen:?}, with the crack going on {grown}, {face_first} of them touched \
+         on the notch's face first"
+    );
     assert!(
-        seen.iter().all(|n| *n >= 20) && grown >= 100,
-        "{seen:?} {grown}"
+        seen.iter().all(|n| *n >= 20) && grown >= 100 && face_first >= 40,
+        "{seen:?} {grown} {face_first}"
     );
 }
 
@@ -807,6 +817,124 @@ fn what_two_numbers_rule_out_is_refused_by_name() {
     sides(thin, there, 1.0 - 1e-6, E::Weak);
 }
 
+/// The most the contact leans after the first touch (1), at an opening of at most `R / √(1 + T²)`
+/// and a ball up to an arm's thickness aside: the root of `T = face + 3 l / (2 C)`, with `C` the
+/// shorter of the two arms there can be.
+fn steepest_later(p: &Plain, face: f64, shortest: f64) -> f64 {
+    let (mut low, mut high) = (0.0, 1000.0);
+    for _ in 0..200 {
+        let lean = f64::midpoint(low, high);
+        let open = p.radius / f64::hypot(1.0, lean);
+        let long = if open > p.arm {
+            open + p.arm * p.arm / open
+        } else {
+            2.0 * p.arm
+        };
+        let arm = (p.balance(long) / 2.0_f64.powf(0.25)).max(shortest);
+        if lean < face + 1.5 * long / arm {
+            low = lean;
+        } else {
+            high = lean;
+        }
+    }
+    high
+}
+
+/// Where the usual block begins and ends to take friction, to the last place, against the root of
+/// the closed form. Between 1.363 and 1.802 friction lets the ball in and closes deeper down; from
+/// 1.802 on it jams on the corner and nowhere goes in; from 5.018 on it would close in the slit.
+#[test]
+fn friction_that_closes_after_the_first_touch_is_refused() {
+    let take = |friction: Fix128| {
+        let config = SplitBlockConfig {
+            friction,
+            ..USUAL.config()
+        };
+        SplitBlock::new(&config)
+            .expect("the usual block")
+            .with_ball(fix(USUAL.mass), fix(USUAL.radius))
+            .map(|_| ())
+    };
+    let no = Err(SplitBlockError::Closing);
+    for friction in [0.0, 0.2, 0.24, 0.26, 1.0, 1.2, 1.85, 5.0] {
+        assert_eq!(take(fix(friction)), Ok(()), "{friction}");
+    }
+    for friction in [1.37, 1.5, 1.8, 5.02, 10.0] {
+        assert_eq!(take(fix(friction)), no, "{friction}");
+    }
+    let face = USUAL.notch / USUAL.notch_depth;
+    let arm = USUAL.cut - USUAL.notch_depth + 0.677 * USUAL.arm;
+    let hair = 1.0 - 1e-9;
+    let ends = [
+        (1.3, 1.5, hair / steepest_later(&USUAL, face, arm)),
+        (1.7, 1.9, 1.0 / face),
+        (4.9, 5.1, hair / steepest_later(&USUAL, 0.0, 0.0)),
+    ];
+    for (low, high, expected) in ends {
+        let (mut low, mut high) = (fix(low), fix(high));
+        let at_low = take(low);
+        assert_ne!(at_low, take(high));
+        while high - low > Fix128::from_raw(0, 1) {
+            let middle = low + (high - low).half();
+            if take(middle) == at_low {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        println!("friction {} for {expected}", high.to_f64());
+        assert!(apart(high.to_f64(), expected) < 1e-12 * expected);
+    }
+}
+
+/// Every block whose contact leans again after it has leant less, somewhere on the way down, is
+/// refused with the friction that closes there. Nine tenths of the line is taken.
+#[test]
+fn no_block_is_taken_whose_friction_closes_later() {
+    let mut dice = Dice(61);
+    let (mut later, mut never, mut places) = (0_u32, 0_u32, 0_u32);
+    for _ in 0..400 {
+        let mut p = dice.block();
+        p.notch_depth = p.notch * dice.scaled(0.3, 2.5);
+        p.friction = 0.0;
+        let Ok(arms) = p.arms() else { continue };
+        let first = arms.first_touch().to_f64();
+        let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
+        for j in 1..=200 {
+            let part = f64::from(j) / 200.0;
+            let down = first + (p.notch_depth + p.radius) * 3.0 * part * part;
+            let (depth, open, end) = p.face(down, p.cut);
+            if end > p.height - 2.0 * p.arm {
+                break;
+            }
+            if open <= 1e-9 {
+                continue;
+            }
+            places += 1;
+            let under = depth - down;
+            let lean = under / (p.radius * p.radius - under * under).sqrt();
+            if lean > least * (1.0 + 1e-9) {
+                most = most.max(lean);
+            }
+            least = least.min(lean);
+        }
+        p.friction = (1.0 + 1e-6) / most;
+        let face = p.notch / p.notch_depth;
+        if p.friction * face >= 1.0 || p.friction > 10.0 {
+            never += 1;
+            continue;
+        }
+        later += 1;
+        assert_eq!(p.arms().err(), Some(SplitBlockError::Closing), "{p:?}");
+        let arm = p.cut - p.notch_depth + 0.677 * p.arm;
+        let line = steepest_later(&p, face, arm).max(steepest_later(&p, 0.0, 0.0));
+        p.friction = 0.9 / line;
+        assert!(p.arms().is_ok(), "{p:?}");
+    }
+    println!("compared {later} that close later over {places} places, {never} that never do");
+    assert!(later >= 300 && places > 20_000, "{later} {places}");
+}
+
 #[test]
 fn refusals_have_their_words() {
     use SplitBlockError as E;
@@ -817,6 +945,7 @@ fn refusals_have_their_words() {
         (E::Bent, Some("bent")),
         (E::Mass, Some("mass")),
         (E::Radius, Some("size")),
+        (E::Closing, Some("closing")),
         (E::Arm, None),
         (E::Friction, None),
     ];

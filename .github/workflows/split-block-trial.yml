@@ -26,6 +26,9 @@ jobs:
         name: the step against the reference rows
         run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_fall -- --nocapture --test-threads=4
       - if: always()
+        name: the block in a world
+        run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_resident -- --nocapture --test-threads=4
+      - if: always()
         name: how places are looked for, and how many looks a drop takes
         run: cargo test --no-fail-fast --locked --profile ci-test --lib split_block_search_oracles -- --nocapture --test-threads=1
       - if: always()
