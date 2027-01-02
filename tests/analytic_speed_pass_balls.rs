@@ -24,9 +24,12 @@
     reason = "analytic reference: f64 recurrence of overlap and speed for the speed pass of two balls"
 )]
 
+use alice_physics_core::joint::{BallJoint, Joint};
 use alice_physics_core::material::{PhysicsMaterial, DEFAULT_MATERIAL};
 use alice_physics_core::math::{Fix128, Vec3Fix};
+use alice_physics_core::plane_collider::PlaneCollider;
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverBackend, SolverConfig};
+use alice_physics_core::static_collider::StaticCollider;
 
 const G: f64 = 9.81;
 /// Speed passes of a group without a rebound.
@@ -84,6 +87,11 @@ fn ceiling(ratio: f64, rebound: f64) -> Ceiling {
 
 /// A world without damping and friction whose every contact has the rebound `e`.
 fn world(g: f64, substeps: usize, iterations: usize, e: f64) -> (PhysicsWorld, u16) {
+    rough_world(g, substeps, iterations, 0.0, e)
+}
+
+/// [`world`] with the friction `mu` in every contact.
+fn rough_world(g: f64, substeps: usize, iterations: usize, mu: f64, e: f64) -> (PhysicsWorld, u16) {
     let mut w = PhysicsWorld::new(SolverConfig {
         gravity: Vec3Fix::new(Fix128::ZERO, fx(-g), Fix128::ZERO),
         solver_backend: SolverBackend::Xpbd,
@@ -94,10 +102,9 @@ fn world(g: f64, substeps: usize, iterations: usize, e: f64) -> (PhysicsWorld, u
     });
     let m = w
         .material_table
-        .register(PhysicsMaterial::new(0, Fix128::ZERO, fx(e)));
+        .register(PhysicsMaterial::new(0, fx(mu), fx(e)));
     for other in [m, DEFAULT_MATERIAL] {
-        w.material_table
-            .set_pair_override(m, other, Fix128::ZERO, fx(e));
+        w.material_table.set_pair_override(m, other, fx(mu), fx(e));
     }
     (w, m)
 }
@@ -347,6 +354,10 @@ fn hits() -> Vec<Row> {
     for (upper, rebounds) in near {
         for &e in rebounds {
             for iterations in [1, 2, 3, 4, 5, 6, 8, 12, 16, 32, 64] {
+                // The first list has these already.
+                if e >= 1.0 && (iterations == 1 || iterations == 64) {
+                    continue;
+                }
                 rows.push(hit(upper, 0.0, 0.0, e, 1, iterations));
             }
         }
@@ -354,7 +365,7 @@ fn hits() -> Vec<Row> {
     rows
 }
 
-/// A resting column of balls of 1 kg, hit from above by a ball with a rebound. Read: how
+/// A resting column of balls of 1 kg, hit by a ball with a rebound that starts 0.5 m above it. Read: how
 /// far the resting balls rise and how fast, the same of the hitting ball over its start,
 /// the deepest a ball of the column sinks, the fastest speed of the last second.
 fn column(n: u32, mass: f64, v: f64, e: f64, substeps: usize, ground_first: bool) -> Row {
@@ -362,7 +373,8 @@ fn column(n: u32, mass: f64, v: f64, e: f64, substeps: usize, ground_first: bool
     if ground_first {
         add_ground(&mut w, m);
     }
-    let rest: Vec<f64> = (0..=n).map(|k| 0.5 + f64::from(k)).collect();
+    let mut rest: Vec<f64> = (0..n).map(|k| 0.5 + f64::from(k)).collect();
+    rest.push(1.0 + f64::from(n));
     let mut ids = Vec::new();
     for (k, &y) in rest.iter().enumerate() {
         let hitting = k == rest.len() - 1;
@@ -431,63 +443,178 @@ fn columns() -> Vec<Row> {
     rows
 }
 
-/// At rest for 10 s on the ground: the deepest sinking, the highest rise and the fastest
-/// speed of the last second, over all balls.
-fn rest(name: &str, masses: &[f64], e: f64, substeps: usize) -> Row {
-    let (mut w, m) = world(G, substeps, 1, e);
-    add_ground(&mut w, m);
-    let mut ids = Vec::new();
-    for (k, &mass) in masses.iter().enumerate() {
-        let y = 0.5 + f64::from(u32::try_from(k).expect("a few balls"));
-        ids.push((
-            add(
-                &mut w,
-                m,
-                Ball {
-                    mass,
-                    radius: 0.5,
-                    y,
-                    v: 0.0,
-                },
-            ),
-            y,
-        ));
-    }
-    let (mut deep, mut high, mut late) = (f64::MIN, f64::MIN, 0.0_f64);
+/// 10 s from rest: the deepest a ball sinks, the farthest one moves from its place, the
+/// fastest speed of the last second, over all balls.
+fn at_rest(name: String, mut w: PhysicsWorld, ids: &[usize]) -> Row {
+    let places: Vec<Vec3Fix> = ids.iter().map(|&i| w.bodies[i].position).collect();
+    let (mut deep, mut far, mut late) = (f64::MIN, 0.0_f64, 0.0_f64);
     for s in 0..600 {
         w.step(Fix128::from_ratio(1, 60))
             .expect("nothing in this scene is refused");
-        for &(i, y) in &ids {
-            let up = w.bodies[i].position.y.to_f64() - y;
-            deep = deep.max(-up);
-            high = high.max(up);
+        for (&i, &place) in ids.iter().zip(&places) {
+            let moved = w.bodies[i].position - place;
+            deep = deep.max(-moved.y.to_f64());
+            far = far.max(moved.length().to_f64());
             if s >= 540 {
-                late = late.max(w.bodies[i].velocity.y.to_f64().abs());
+                late = late.max(w.bodies[i].velocity.length().to_f64());
             }
         }
     }
-    (
-        format!("rest {name} e {e} substeps {substeps}"),
-        vec![deep, high, late],
+    (name, vec![deep, far, late])
+}
+
+/// A flat ground at height 0.
+fn add_flat_ground(w: &mut PhysicsWorld) {
+    w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
+        Vec3Fix::UNIT_Y,
+        Fix128::ZERO,
+    )));
+}
+
+/// Balls of radius 0.5 at rest in the plane `z = 0`, each `(mass, x, y)`.
+fn add_resting(w: &mut PhysicsWorld, material: u16, balls: &[(f64, f64, f64)]) -> Vec<usize> {
+    balls
+        .iter()
+        .map(|&(mass, x, y)| {
+            let at = Vec3Fix::new(fx(x), fx(y), Fix128::ZERO);
+            let id = w.add_body_with_radius(RigidBody::new_dynamic(at, fx(mass)), fx(0.5));
+            w.set_body_material(id, material);
+            id
+        })
+        .collect()
+}
+
+/// A ball of 1 kg that hangs on a joint and leans on a second one, which lies between the
+/// ground and a wall. The rod runs along `(-0.6, 0.8)` and the contact along `(0.8, 0.6)`,
+/// so the contact carries 0.6 of the weight and the rod 0.8.
+fn leaning(mu: f64, e: f64, substeps: usize) -> Row {
+    let (mut w, m) = rough_world(G, substeps, 1, mu, e);
+    add_flat_ground(&mut w);
+    w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
+        Vec3Fix::UNIT_X,
+        fx(-0.5),
+    )));
+    let ids = add_resting(&mut w, m, &[(1.0, 0.0, 0.5), (1.0, 0.8, 1.1)]);
+    let peg = Vec3Fix::new(fx(0.2), fx(1.9), Fix128::ZERO);
+    let peg = w.add_body_with_radius(RigidBody::new_static(peg), fx(0.05));
+    w.add_joint(Joint::Ball(BallJoint::new(
+        peg,
+        ids[1],
+        Vec3Fix::ZERO,
+        Vec3Fix::new(fx(-0.6), fx(0.8), Fix128::ZERO),
+    )));
+    at_rest(
+        format!("rest leaning mu {mu} e {e} substeps {substeps}"),
+        w,
+        &ids,
     )
 }
 
 fn rests() -> Vec<Row> {
-    let scenes: [(&str, &[f64]); 4] = [
+    let columns: [(&str, &[f64]); 4] = [
         ("one", &[1.0]),
         ("heavy on light", &[1.0, 8.0]),
         ("light on heavy", &[8.0, 1.0]),
         ("column of five", &[1.0; 5]),
     ];
+    let top = 0.5 + 0.75_f64.sqrt();
+    let pyramid = |mass: f64| vec![(1.0, -0.5, 0.5), (1.0, 0.5, 0.5), (mass, 0.0, top)];
+    let flat = [
+        ("pyramid, 1 kg on top", pyramid(1.0)),
+        ("pyramid, 8 kg on top", pyramid(8.0)),
+        (
+            "row of five",
+            (0..5).map(|k| (1.0, f64::from(k), 0.5)).collect(),
+        ),
+    ];
     let mut rows = Vec::new();
-    for (name, masses) in scenes {
-        for e in [0.0, 0.3] {
-            for substeps in [1, 4, 8] {
-                rows.push(rest(name, masses, e, substeps));
+    for e in [0.0, 0.3] {
+        for substeps in [1, 4, 8] {
+            for (name, masses) in columns {
+                let (mut w, m) = world(G, substeps, 1, e);
+                add_ground(&mut w, m);
+                let mut y = 0.5;
+                let mut ids = Vec::new();
+                for &mass in masses {
+                    let ball = Ball {
+                        mass,
+                        radius: 0.5,
+                        y,
+                        v: 0.0,
+                    };
+                    ids.push(add(&mut w, m, ball));
+                    y += 1.0;
+                }
+                rows.push(at_rest(
+                    format!("rest {name} e {e} substeps {substeps}"),
+                    w,
+                    &ids,
+                ));
+            }
+            for mu in [0.5, 0.8] {
+                for (name, balls) in &flat {
+                    let (mut w, m) = rough_world(G, substeps, 1, mu, e);
+                    add_flat_ground(&mut w);
+                    let ids = add_resting(&mut w, m, balls);
+                    rows.push(at_rest(
+                        format!("rest {name} mu {mu} e {e} substeps {substeps}"),
+                        w,
+                        &ids,
+                    ));
+                }
+                rows.push(leaning(mu, e, substeps));
             }
         }
     }
     rows
+}
+
+/// A ball that comes down aslant on flat ground without gravity. Its speed along the ground
+/// changes by the smaller of what friction can give, `mu (1 + e) vn` (Coulomb, over the whole
+/// push of the hit), and what makes it roll, `2/7 vt` (a solid ball, turning about its contact).
+///
+/// Tolerance: the contact's compliance, 2e-10 m/N, leaves at most `2e-10 / h²` of the push of a
+/// 1 kg ball to the speed pass, 4.6e-5 at the shortest `h` here; 1e-3 of the change is over
+/// twenty times that.
+#[test]
+fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
+    let (mut compared, mut bad) = (0, Vec::new());
+    for mu in [0.2, 0.5] {
+        for e in [0.0, 0.3, 0.8] {
+            for down in [1.0, 3.0] {
+                for along in [0.5, 2.0, 5.0] {
+                    for gap in [1e-3, 7e-3] {
+                        for per_frame in [1, 4, 8] {
+                            let (mut w, m) = rough_world(0.0, 1, 1, mu, e);
+                            add_flat_ground(&mut w);
+                            let ids = add_resting(&mut w, m, &[(1.0, 0.0, 0.5 + gap)]);
+                            w.bodies[ids[0]].velocity =
+                                Vec3Fix::new(fx(along), fx(-down), Fix128::ZERO);
+                            for _ in 0..10 * per_frame {
+                                w.step(Fix128::from_ratio(1, 60 * per_frame))
+                                    .expect("nothing in this scene is refused");
+                            }
+                            compared += 1;
+                            let lost = along - w.bodies[ids[0]].velocity.x.to_f64();
+                            let want = (mu * (1.0 + e) * down).min(2.0 / 7.0 * along);
+                            if (lost - want).abs() > 1e-3 * want {
+                                bad.push(format!(
+                                    "mu {mu} e {e} down {down} along {along} gap {gap} per frame {per_frame}: lost {lost:.5}, right {want:.5}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 216);
+    assert!(
+        bad.is_empty(),
+        "{} red of {compared} falls:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 /// Prints every row that is held against the engine before the change.
@@ -508,5 +635,5 @@ fn print_the_rows_held_against_the_engine_before() {
         let read: Vec<String> = read.iter().map(|x| format!("{x:.9e}")).collect();
         println!("BEFORE\t{name}\t{}", read.join("\t"));
     }
-    assert_eq!(rows.len(), 192 + 276 + 324 + 24);
+    assert_eq!(rows.len(), 192 + 272 + 324 + 72);
 }
