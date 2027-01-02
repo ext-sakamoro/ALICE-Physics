@@ -8454,7 +8454,10 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        assert_eq!(hex, "SPLIT_DIGEST");
+        assert_eq!(
+            hex,
+            "86afa59e310b2dcf70ca38810db8c606e1bc5be41ee08aea2161e3a0e1f8d335"
+        );
     }
 
     /// `n³` atoms at rest on a cubic lattice, 1.25 apart, in their own units times `diameter`.

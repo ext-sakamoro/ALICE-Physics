@@ -356,7 +356,8 @@ function split(a) {
     try {
       a.call(w, "step", 1 / 29);
     } catch (e) {
-      if (e.name !== "StepError" || e.block !== block || e.ball !== first) throw e;
+      // the error's own name is one the renamer overwrites, the reason is a plain word
+      if (e.block !== block || e.ball !== first) throw e;
       throw Object.assign(new Error(e.message), { name: e.reason });
     }
   });

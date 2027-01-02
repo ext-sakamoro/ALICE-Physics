@@ -5132,7 +5132,7 @@ function splitting() {
 test("a split block's digest is the golden the native platforms compute", () => {
   const { w, run } = splitting();
   run(60);
-  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "SPLIT_DIGEST");
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "86afa59e310b2dcf70ca38810db8c606e1bc5be41ee08aea2161e3a0e1f8d335");
 });
 
 test("a split block rewinds to the same bits, in its own world and in a fresh one, and another block takes no snapshot of it", () => {

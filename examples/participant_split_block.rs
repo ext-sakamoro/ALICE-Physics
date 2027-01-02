@@ -86,9 +86,9 @@ fn push(arms: &SplitArms, down: Fix128, tip: Fix128) {
 }
 
 /// Print how block `index` and its ball stand.
-fn tell(world: &PhysicsWorld, index: usize) -> Result<(), Failed> {
+fn tell(world: &mut PhysicsWorld, index: usize) -> Result<(), Failed> {
     world
-        .participant_as::<SplitBlockParticipant, _>(index, |b| {
+        .with_participant_mut::<SplitBlockParticipant, _>(index, |b| {
             let milli = |v: Fix128| v.to_f64() * 1e3;
             let books = b.ledger();
             println!(
@@ -128,7 +128,7 @@ fn tell(world: &PhysicsWorld, index: usize) -> Result<(), Failed> {
                 );
             }
         })
-        .ok_or_else(|| "no block there".into())
+        .map_err(|e| format!("no block there: {e:?}").into())
 }
 
 fn main() -> Result<(), Failed> {
@@ -176,7 +176,7 @@ fn main() -> Result<(), Failed> {
     }
     println!("thrown with 1.4, 1.7 and 2.0 m/s:");
     for index in 0..3 {
-        tell(&world, index)?;
+        tell(&mut world, index)?;
     }
 
     // the first ball leaves the list, and another is let go in the open slit
@@ -195,7 +195,7 @@ fn main() -> Result<(), Failed> {
         world.step(frame).map_err(|e| format!("step: {e:?}"))?;
     }
     println!("a ball let go 30 mm deep by hand:");
-    tell(&world, 0)?;
+    tell(&mut world, 0)?;
 
     if let Some(Observed::Exact(sink)) = world.observe_participant(0) {
         for (channel, name) in [
@@ -222,7 +222,8 @@ fn main() -> Result<(), Failed> {
     world.clear_fault();
     let why = (0..3).find_map(|index| {
         world
-            .participant_as::<SplitBlockParticipant, _>(index, |b| b.last_refusal().copied())
+            .with_participant_mut::<SplitBlockParticipant, _>(index, |b| b.last_refusal().copied())
+            .ok()
             .flatten()
     });
     let why = why.ok_or("no block says why")?;

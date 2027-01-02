@@ -895,6 +895,9 @@ class Equivalence(unittest.TestCase):
         for n, silent in (("addSplitBlock", "return this.ids++;"), ("listSplitBall", "return true;"), ("step", "this.steps = (this.steps || 0) + 1;"),
                           ("unlistSplitBall", "return false;"), ("splitBallPlace", "return undefined;"), ("splitBallOutside", "return undefined;")):
             self.assertEqual(self.run_pair(orig={n: silent}, neutral={n: silent}), 2, self.last)
+        # the error's own name is overwritten in the package, its reason isn't
+        renamed = 'if (a[0] > 0.03) { const e = new Error("too long"); e.name = "n6ef678e4"; e.reason = "substep"; e.block = 0; e.ball = 1; throw e; } this.steps = (this.steps || 0) + 1;'
+        self.assertEqual(self.run_pair(neutral={"step": renamed}), 0, self.last)
         # a reason that changed its word
         other = 'if (a[0] > 0.03) { const e = new Error("too long"); e.name = "StepError"; e.reason = "other"; e.block = 0; e.ball = 1; throw e; } this.steps = (this.steps || 0) + 1;'
         self.assertEqual(self.run_pair(neutral={"step": other}), 2, self.last)
