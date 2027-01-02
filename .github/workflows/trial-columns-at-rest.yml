@@ -1,0 +1,34 @@
+name: Trial, columns at rest
+# Prints when balls that came to rest move again, with sleeping on and off, for three trees:
+# before the change, with it, and with it plus the repair of the sleep rule. Nothing is judged
+# but that every scene was compared.
+on:
+  push:
+    branches: ['wip/20270103-columns-at-rest']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  rest:
+    name: Columns at rest
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Three trees
+        run: |
+          git worktree add --detach ../before 2ba3e8c368066041b472a62047d34a93eab14657
+          git worktree add --detach ../law c22a4dd9486fa62cd458ef06a5751a3615ef807e
+          git worktree add --detach ../repair c22a4dd9486fa62cd458ef06a5751a3615ef807e
+          git -C ../repair apply "$PWD/trial/rest/sleep.patch"
+          for tree in before law repair; do cp trial/rest/columns_at_rest.rs "../$tree/examples/"; done
+      - name: Before
+        run: cd ../before && cargo run --release --example columns_at_rest -- before
+      - name: Law
+        run: cd ../law && cargo run --release --example columns_at_rest -- law
+      - name: Repair
+        run: cd ../repair && cargo run --release --example columns_at_rest -- repair

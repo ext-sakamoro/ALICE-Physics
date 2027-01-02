@@ -1,0 +1,59 @@
+diff --git a/src/sleeping.rs b/src/sleeping.rs
+index 186832d5..7cced905 100644
+--- a/src/sleeping.rs
++++ b/src/sleeping.rs
+@@ -5,7 +5,8 @@
+ //! # MODEL
+ //!
+ //! - **Equations.** A body is idle at a step when `|v| < linear_threshold` and
+-//!   `|ω| < angular_threshold`; its idle time is the sum of the steps' `dt` while idle and
++//!   `|ω| < angular_threshold`, for every velocity the number format holds (a length beyond
++//!   it is not idle); its idle time is the sum of the steps' `dt` while idle and
+ //!   restarts at 0 otherwise. Bodies joined by a joint (static anchors included) form an
+ //!   island, rebuilt at every step. An island sleeps or wakes as a whole: it sleeps at the end
+ //!   of a step when every member that is not static has an idle time within half a step of
+@@ -98,7 +99,8 @@
+ //! asleep (a slowly growing field does not wake it until it acts on the body).
+ //!
+ //! **Validation.** `tests/analytic_sleep_by_time.rs` (closed-form step at six step sizes
+-//! and two rules, mixed steps, the pinned four-sphere scene), `tests/sleep_skip.rs`,
++//! and two rules, mixed steps, the pinned four-sphere scene, speeds up to the end of the
++//! range), `tests/sleep_skip.rs`,
+ //! `tests/wm08_state_coverage.rs` (idle time in the rollback blob).
+ //!
+ //! **Tiers.** L0 only: the rule is the same at every precision tier of the bodies it
+@@ -109,7 +111,7 @@
+ //! Connected components of bodies (via joints/contacts) are grouped into islands.
+ //! If all bodies in an island are sleeping, the entire island sleeps.
+ 
+-use crate::math::Fix128;
++use crate::math::{Fix128, Vec3Fix};
+ use crate::solver::RigidBody;
+ 
+ #[cfg(not(feature = "std"))]
+@@ -396,11 +398,12 @@ impl IslandManager {
+             return;
+         }
+ 
+-        let linear_speed = body.velocity.length();
+-        let angular_speed = body.angular_velocity.length();
+-
+-        let is_idle = linear_speed < self.config.linear_threshold
+-            && angular_speed < self.config.angular_threshold;
++        // A speed whose square leaves the range is far above any threshold; the
++        // plain length would wrap to a small number there.
++        let below =
++            |v: Vec3Fix, limit: Fix128| v.checked_length_scaled().is_some_and(|s| s < limit);
++        let is_idle = below(body.velocity, self.config.linear_threshold)
++            && below(body.angular_velocity, self.config.angular_threshold);
+ 
+         if is_idle {
+             self.mark_idle(i, dt);
+@@ -493,7 +496,6 @@ impl IslandManager {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+-    use crate::math::Vec3Fix;
+ 
+     #[test]
+     fn test_union_find() {
