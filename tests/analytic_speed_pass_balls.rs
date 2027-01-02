@@ -621,12 +621,12 @@ fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
 #[test]
 fn print_the_rows_held_against_the_engine_before() {
     let mut rows: Vec<Row> = Vec::new();
-    for ratio in [1.0, 2.0, 4.0, 8.0] {
-        rows.extend(
-            falls(ratio, 0.3)
-                .into_iter()
-                .map(|f| (format!("fall {}", f.label), vec![f.back])),
-        );
+    for e in [0.3, 0.5, 0.8, 1.0] {
+        for ratio in [1.0, 2.0, 4.0, 8.0] {
+            for f in falls(ratio, e) {
+                rows.push((format!("fall {}", f.label), vec![f.back]));
+            }
+        }
     }
     rows.extend(hits());
     rows.extend(columns());
@@ -635,5 +635,5 @@ fn print_the_rows_held_against_the_engine_before() {
         let read: Vec<String> = read.iter().map(|x| format!("{x:.9e}")).collect();
         println!("BEFORE\t{name}\t{}", read.join("\t"));
     }
-    assert_eq!(rows.len(), 192 + 272 + 324 + 72);
+    assert_eq!(rows.len(), 4 * 192 + 272 + 324 + 72);
 }
