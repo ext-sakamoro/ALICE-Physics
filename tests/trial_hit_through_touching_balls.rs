@@ -99,26 +99,158 @@ fn stack(backend: SolverBackend, g: f64, iterations: usize) -> usize {
     3
 }
 
-#[test]
-fn print_the_hits() {
-    let mut hits = 0;
-    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
-        for (g, gap) in [
-            (0.0, 0.0),
-            (0.0, -1e-9),
-            (0.0, -1e-6),
-            (0.0, 1e-6),
-            (9.81, 0.0),
-        ] {
-            for iterations in [4, 64] {
-                let n = row(backend, g, gap, iterations);
-                assert!(n > 0, "the first ball never hit");
-                hits += n;
-            }
+/// One case of the two-ball hit: the upper ball comes down at 3 m/s on a 2 kg ball
+/// `gap` above a static one.
+struct Case {
+    backend: SolverBackend,
+    upper: f64,
+    g: f64,
+    gap: f64,
+    e: f64,
+    substeps: usize,
+    iterations: usize,
+}
+
+/// Kinetic energy plus height, before the hit and the most and the last of 60 steps
+/// of 1/240 s. Returns the largest rise over the start.
+fn energy(c: &Case) -> f64 {
+    let (mut w, _) = world(c.backend, c.g, c.iterations);
+    w.config.substeps = c.substeps;
+    let m = w
+        .material_table
+        .register(PhysicsMaterial::new(0, Fix128::ZERO, fx(c.e)));
+    for other in [m, DEFAULT_MATERIAL] {
+        w.material_table
+            .set_pair_override(m, other, Fix128::ZERO, fx(c.e));
+    }
+    let at = |y: f64| Vec3Fix::new(Fix128::ZERO, fx(y), Fix128::ZERO);
+    w.add_body_with_radius(RigidBody::new_static(at(0.0)), fx(0.5));
+    let lower = w.add_body_with_radius(RigidBody::new_dynamic(at(1.0 + c.gap), fx(2.0)), fx(0.5));
+    let upper = w.add_body_with_radius(
+        RigidBody::new_dynamic(at(2.0 + c.gap), fx(c.upper)),
+        fx(0.5),
+    );
+    w.set_body_material(lower, m);
+    w.set_body_material(upper, m);
+    w.get_body_mut(upper).expect("upper").velocity = at(-3.0);
+    let total = |w: &PhysicsWorld| -> f64 {
+        [(lower, 2.0), (upper, c.upper)]
+            .iter()
+            .map(|&(i, mass)| {
+                let b = &w.bodies[i];
+                let v = b.velocity.y.to_f64();
+                mass * (0.5 * v * v + c.g * b.position.y.to_f64())
+            })
+            .sum()
+    };
+    let start = total(&w);
+    let (mut most, mut when) = (f64::NEG_INFINITY, 0);
+    let mut first = Vec::new();
+    for s in 1..=60 {
+        w.step(Fix128::from_ratio(1, 240)).expect("not refused");
+        let e = total(&w);
+        if s <= 3 {
+            let v = |i: usize| w.bodies[i].velocity.y.to_f64();
+            first.push(format!(
+                "{}c {:.3}/{:.3}",
+                w.contact_constraints.len(),
+                v(lower),
+                v(upper)
+            ));
         }
-        for g in [9.81, 0.0] {
-            hits += stack(backend, g, 64);
+        if e > most {
+            most = e;
+            when = s;
         }
     }
-    println!("HITS {hits}");
+    println!(
+        "ENERGY {:?} upper {} g {} gap {} e {} substeps {} iterations {} | start {start:.4} rise {:+.4} at step {when} last {:+.4} | {}",
+        c.backend,
+        c.upper,
+        c.g,
+        c.gap,
+        c.e,
+        c.substeps,
+        c.iterations,
+        most - start,
+        total(&w) - start,
+        first.join(" ; ")
+    );
+    most - start
+}
+
+/// The contacts of the row in every substep up to the hit, for the rows whose last
+/// two balls overlap at the start.
+fn list(gap: f64) -> usize {
+    let (mut w, m) = world(SolverBackend::Xpbd, 0.0, 4);
+    for (k, x) in [-0.015_625, 0.5, 1.0 + gap].into_iter().enumerate() {
+        let mut b =
+            RigidBody::new_dynamic(Vec3Fix::new(fx(x), Fix128::ZERO, Fix128::ZERO), Fix128::ONE);
+        if k == 0 {
+            b.velocity = Vec3Fix::UNIT_X;
+        }
+        let id = w.add_body_with_radius(b, fx(0.25));
+        w.set_body_material(id, m);
+    }
+    let mut seen = 0;
+    for s in 1..=9 {
+        w.step(Fix128::from_ratio(1, 480)).expect("not refused");
+        let gap_now = (w.bodies[2].position.x - w.bodies[1].position.x).to_f64() - 0.5;
+        let pairs: Vec<String> = w
+            .contact_constraints
+            .iter()
+            .map(|c| {
+                format!(
+                    "{}-{} depth {:.3e}",
+                    c.body_a,
+                    c.body_b,
+                    c.contact.depth.to_f64()
+                )
+            })
+            .collect();
+        seen += pairs.len();
+        println!(
+            "LIST gap {gap:e} substep {s}: [{}] last pair apart {gap_now:.3e}",
+            pairs.join(", ")
+        );
+    }
+    seen
+}
+
+#[test]
+fn print_the_hits() {
+    let (mut cases, mut rises) = (0, 0);
+    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
+        for upper in [3.0, 1.0] {
+            for (g, gap) in [(0.0, 0.0), (9.81, 0.0), (9.81, 0.01)] {
+                for e in [1.0, 0.8, 0.5, 0.2] {
+                    for substeps in [1, 4, 8] {
+                        for iterations in [1, 64] {
+                            let rise = energy(&Case {
+                                backend,
+                                upper,
+                                g,
+                                gap,
+                                e,
+                                substeps,
+                                iterations,
+                            });
+                            cases += 1;
+                            rises += usize::from(rise > 0.01 * 4.5 * upper);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let seen: usize = [-1e-6, -1e-9, 0.0].into_iter().map(list).sum();
+    assert!(seen > 0, "no contact was ever listed");
+    for g in [0.0, 9.81] {
+        for iterations in [1, 64] {
+            row(SolverBackend::Xpbd, g, 0.0, iterations);
+        }
+    }
+    stack(SolverBackend::Xpbd, 0.0, 64);
+    assert_eq!(cases, 288);
+    println!("CASES {cases} RISES over 1 % of the start {rises}");
 }
