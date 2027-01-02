@@ -49,7 +49,7 @@ FAULTS = [
         ],
         LIB,
         "speed_groups",
-        ["the_groups_do_not_depend_on_the_order_of_insertion"],
+        ["the_rules_do_not_depend_on_the_order_of_insertion"],
         [],
     ),
     (

@@ -4,8 +4,8 @@
 //!
 //!   COST|<scene>|before=<ms>|after=<ms>|share=<after / before>|rounds=<the three shares>
 //!
-//! Every figure is the median over the timed frames of a round. More than 1.1 is red, unless
-//! the step stays under the limit in milliseconds.
+//! Every figure is the median over the timed frames of a round. A share above 1.1 is red.
+//! Whether the step is over the limit in milliseconds (the argument) is printed beside it.
 
 use std::time::Instant;
 
@@ -156,14 +156,15 @@ fn main() {
         }
         rounds.sort_by(|x, y| x.0.total_cmp(&y.0));
         let (share, old, new) = rounds[1];
-        let over = share > 1.1 && new > limit;
+        let over = share > 1.1;
         red += u32::from(over);
         println!(
-            "COST|{}|before={old:.4}|after={new:.4}|share={share:.3}|rounds={:.3} {:.3} {:.3}|{}",
+            "COST|{}|before={old:.4}|after={new:.4}|share={share:.3}|rounds={:.3} {:.3} {:.3}|{} {limit} ms|{}",
             s.name,
             rounds[0].0,
             rounds[1].0,
             rounds[2].0,
+            if new > limit { "over" } else { "within" },
             if over { "RED" } else { "ok" }
         );
     }
