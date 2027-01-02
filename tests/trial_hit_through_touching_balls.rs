@@ -113,7 +113,7 @@ struct Case {
 
 /// Kinetic energy plus height, before the hit and the most and the last of 60 steps
 /// of 1/240 s. Returns the largest rise over the start.
-fn energy(c: &Case) -> f64 {
+fn energy(c: &Case) -> (f64, f64) {
     let (mut w, _) = world(c.backend, c.g, c.iterations);
     w.config.substeps = c.substeps;
     let m = w
@@ -145,10 +145,13 @@ fn energy(c: &Case) -> f64 {
     };
     let start = total(&w);
     let (mut most, mut when) = (f64::NEG_INFINITY, 0);
+    let (mut before, mut jump) = (start, f64::NEG_INFINITY);
     let mut first = Vec::new();
     for s in 1..=60 {
         w.step(Fix128::from_ratio(1, 240)).expect("not refused");
         let e = total(&w);
+        jump = jump.max(e - before);
+        before = e;
         if s <= 3 {
             let v = |i: usize| w.bodies[i].velocity.y.to_f64();
             first.push(format!(
@@ -164,7 +167,7 @@ fn energy(c: &Case) -> f64 {
         }
     }
     println!(
-        "ENERGY {:?} upper {} g {} gap {} e {} substeps {} iterations {} | start {start:.4} rise {:+.4} at step {when} last {:+.4} | {}",
+        "ENERGY {:?} upper {} g {} gap {} e {} substeps {} iterations {} | start {start:.4} rise {:+.4} at step {when} last {:+.4} most in one step {jump:+.4} | {}",
         c.backend,
         c.upper,
         c.g,
@@ -176,7 +179,7 @@ fn energy(c: &Case) -> f64 {
         total(&w) - start,
         first.join(" ; ")
     );
-    most - start
+    (most - start, jump)
 }
 
 /// The contacts of the row in every substep up to the hit, for the rows whose last
@@ -226,7 +229,7 @@ fn print_the_hits() {
                 for e in [1.0, 0.8, 0.5, 0.2] {
                     for substeps in [1, 4, 8] {
                         for iterations in [1, 64] {
-                            let rise = energy(&Case {
+                            let (rise, _) = energy(&Case {
                                 backend,
                                 upper,
                                 g,
@@ -243,6 +246,37 @@ fn print_the_hits() {
             }
         }
     }
+    for upper in [3.0, 1.0] {
+        let near: &[f64] = if upper > 2.0 {
+            &[0.66, 0.67, 0.69, 0.70, 0.73, 0.75, 1.0]
+        } else {
+            &[0.83, 0.86, 0.90, 0.92, 1.0]
+        };
+        for &e in near {
+            let mut first = [None, None];
+            for iterations in [1, 2, 3, 4, 5, 6, 8, 12, 16, 32, 64] {
+                let (rise, jump) = energy(&Case {
+                    backend: SolverBackend::Xpbd,
+                    upper,
+                    g: 0.0,
+                    gap: 0.0,
+                    e,
+                    substeps: 1,
+                    iterations,
+                });
+                cases += 1;
+                for (f, x) in first.iter_mut().zip([jump, rise]) {
+                    if f.is_none() && x > 1e-4 {
+                        *f = Some(iterations);
+                    }
+                }
+            }
+            println!(
+                "PASSES upper {upper} e {e}: a step gains from {:?}, above the start from {:?}",
+                first[0], first[1]
+            );
+        }
+    }
     let seen: usize = [-1e-6, -1e-9, 0.0].into_iter().map(list).sum();
     assert!(seen > 0, "no contact was ever listed");
     for g in [0.0, 9.81] {
@@ -251,6 +285,6 @@ fn print_the_hits() {
         }
     }
     stack(SolverBackend::Xpbd, 0.0, 64);
-    assert_eq!(cases, 288);
+    assert_eq!(cases, 420);
     println!("CASES {cases} RISES over 1 % of the start {rises}");
 }
