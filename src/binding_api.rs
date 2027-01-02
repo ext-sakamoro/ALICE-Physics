@@ -2986,7 +2986,7 @@ pub(crate) fn strip_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
 /// Units of work, in 1/1024, of a block that a ball splits: for a search for the place where the ball
 /// touches, and for a contact that is read off. The least for a frame of 8 substeps that no time
 /// measured is above, a time being the middle one of five rounds
-/// (`examples/split_block_step_time.rs`), in four runs on two kinds of processor, and 30 % more, since
+/// (`examples/split_block_step_time.rs`), in eight runs on four kinds of processor, and 30 % more, since
 /// machines differ
 #[cfg(any(feature = "wasm", test))]
 const SPLIT_STEP_WEIGHTS: [usize; 2] = [50_494, 4656];
