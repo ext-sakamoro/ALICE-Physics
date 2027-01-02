@@ -21,6 +21,14 @@ jobs:
       - if: always()
         run: cargo check --locked --lib --no-default-features
       - if: always()
+        name: the lint over everything, all of it named at once
+        run: |
+          cargo clippy --locked --all-targets --keep-going -- -D warnings || {
+            echo "red; once more without stopping at the library, so that tests and examples are named too"
+            cargo clippy --locked --all-targets --keep-going
+            exit 1
+          }
+      - if: always()
         run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_block -- --nocapture --test-threads=4
       - if: always()
         name: the step against the reference rows
@@ -31,14 +39,6 @@ jobs:
       - if: always()
         name: how places are looked for, and how many looks a drop takes
         run: cargo test --no-fail-fast --locked --profile ci-test --lib split_block_search_oracles -- --nocapture --test-threads=1
-      - if: always()
-        name: the lint over everything, all of it named at once
-        run: |
-          cargo clippy --locked --all-targets --keep-going -- -D warnings || {
-            echo "red; once more without stopping at the library, so that tests and examples are named too"
-            cargo clippy --locked --all-targets --keep-going
-            exit 1
-          }
       - if: always()
         name: add the wasm target to the toolchain that the repository pins
         run: rustup target add wasm32-unknown-unknown
@@ -53,7 +53,7 @@ jobs:
       - if: always()
         run: cargo fmt --all --check
       - if: always()
-        name: each of four planted faults turns its test red, which is green without
+        name: each of twelve planted faults turns its test red, which is green without
         run: |
           cat > fault.py <<'PY'
           import re
@@ -413,9 +413,13 @@ jobs:
 
 
           off, thrown = dearest("off the middle"), dearest("thrown")
-          # written down before the run: of the frames a price is taken from, the one that costs most against what it pays and
-          # stays under the bar three times over. The fault is planted where the step is called alone, so a frame in a world
-          # can't be taken. No such frame is a red
+          # written down before the run: of the frames a price is taken from, the longest that stays a tenth under the bar
+          # three times over, since the next run times it a little differently. Not the dearest against what it pays: that can
+          # be a short frame with almost nothing but contacts read off, and three times that leaves the price under the line.
+          # The fault is planted where the step is called alone, so a frame in a world can't be taken.
+          # A frame pays at least 610 / 518 of its time, so three times over, with the tenth, its price is 3.88 times that or
+          # more: over the line of 7.84 ms from 2.02 ms on. On a machine so fast that none is that long, no frame can show this
+          # fault. That is said by name and stays red, the two other faults are planted all the same
           sys.path.insert(0, "/tmp")
           from judge import BAR, FEWEST, prices, rows
 
@@ -424,15 +428,18 @@ jobs:
                   if r[1] == "8" and int(r[7]) + int(r[-1]) >= FEWEST]
           paid = next(r for r in rows("/tmp/looks.tsv", "paid") if r[0] == "8")
           look, read, _ = prices(here, int(paid[1]), int(paid[2]))
-          fits = [f for f in here if f[2] not in (off, thrown) and f[2][0] != "in a world" and 3 * f[0] < BAR]
-          if not fits:
-              sys.exit("no frame stays under the bar three times over: the fault in the price can't be planted")
-          dear = max(fits, key=lambda f: f[0] / (look * f[1] + read * f[6]))
-          small = dear[2]
-          print(f"for the price: {' | '.join(small[:5])}, {dear[0]:.3f} ms, {dear[0] / (look * dear[1] + read * dear[6]):.3f} of what it pays")
+          fits = [f for f in here if f[2] not in (off, thrown) and f[2][0] != "in a world" and 3 * f[0] <= 0.9 * BAR]
+          SHOWS = 2.02
+          dear = max(fits, key=lambda f: f[0], default=None)
+          none = dear is None or dear[0] < SHOWS
+          if none:
+              print(f"no frame can show this fault here: the longest that fits takes {dear[0] if dear else 0.0:.3f} ms, {SHOWS} are needed")
+          else:
+              small = dear[2]
+              print(f"for the price: {' | '.join(small[:5])}, {dear[0]:.3f} ms, {dear[0] / (look * dear[1] + read * dear[6]):.3f} of what it pays")
           FAULTS = [
               ("the step off the middle eight times, in every round", off, again(off, 7), "time"),
-              ("the step of a dear frame three times, in every round", small, again(small, 2), "price"),
+              *([] if none else [("the step of a dear frame three times, in every round", small, again(small, 2), "price")]),
               ("20 ms of waiting in one round", thrown, waits(thrown), "green"),
           ]
           _, slow, plain = judged("/tmp/times.tsv")
@@ -466,6 +473,8 @@ jobs:
                   print(said[-6000:])
               right += ok
           print("faults", len(FAULTS), "answered right", right)
+          if none and right == len(FAULTS) == 2:
+              sys.exit("the judge answered both others right, but no frame can show the fault in the price here")
           sys.exit(0 if right == len(FAULTS) == 3 else 1)
           PY
           python3 /tmp/plant.py

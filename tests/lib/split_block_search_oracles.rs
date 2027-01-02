@@ -1257,10 +1257,19 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
 /// `SPLIT_BLOCK_LOOKS` set each frame is printed, for its time to be put beside them.
 #[test]
 fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
+    struct Group {
+        name: &'static str,
+        substeps: i64,
+        frames: usize,
+        /// Most looks, and the frame that took them
+        most: u32,
+        at: Option<Frame>,
+        /// Most contacts read off
+        read: u32,
+    }
     struct Count {
         print: bool,
-        /// Group, substeps, frames, most looks and the frame that took them, most read off.
-        groups: Vec<(&'static str, i64, usize, u32, Option<Frame>, u32)>,
+        groups: Vec<Group>,
     }
     impl Watch for Count {
         fn step(&mut self, work: &mut dyn FnMut()) {
@@ -1286,15 +1295,22 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
                     took.read_off
                 );
             }
-            if self.groups.last().map(|g| (g.0, g.1)) != Some((frame.group, frame.substeps)) {
-                self.groups
-                    .push((frame.group, frame.substeps, 0, 0, None, 0));
+            let now = Some((frame.group, frame.substeps));
+            if self.groups.last().map(|g| (g.name, g.substeps)) != now {
+                self.groups.push(Group {
+                    name: frame.group,
+                    substeps: frame.substeps,
+                    frames: 0,
+                    most: 0,
+                    at: None,
+                    read: 0,
+                });
             }
             let group = self.groups.last_mut().expect("just there");
-            group.2 += 1;
-            group.5 = group.5.max(took.read_off);
-            if took.searches > group.3 {
-                (group.3, group.4) = (took.searches, Some(frame));
+            group.frames += 1;
+            group.read = group.read.max(took.read_off);
+            if took.searches > group.most {
+                (group.most, group.at) = (took.searches, Some(frame));
             }
         }
     }
@@ -1312,24 +1328,32 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
         36,
         "nine groups at four counts of substeps"
     );
-    for (group, substeps, frames, most, at, read) in count.groups {
+    for group in count.groups {
+        let Group {
+            name,
+            substeps,
+            frames,
+            most,
+            at,
+            read,
+        } = group;
         let count = usize::try_from(substeps).expect("a few");
         let (paid, reads) = (looks_paid(count), reads_paid(count));
         println!(
-            "paid\t{substeps}\t{paid}\t{reads}\t{group}: {most} looks and {read} read off, the largest \
+            "paid\t{substeps}\t{paid}\t{reads}\t{name}: {most} looks and {read} read off, the largest \
              found over {frames} frames, {at:?}"
         );
         assert!(
             frames >= 60 && most > 100,
-            "{group}: {frames} frames, {most}"
+            "{name}: {frames} frames, {most}"
         );
         assert!(
             usize::try_from(most).expect("a count") <= paid,
-            "{group}: {most}"
+            "{name}: {most}"
         );
         assert!(
             usize::try_from(read).expect("a count") <= reads,
-            "{group}: {read} read off"
+            "{name}: {read} read off"
         );
     }
 }

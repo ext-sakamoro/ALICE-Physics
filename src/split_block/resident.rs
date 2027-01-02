@@ -254,10 +254,10 @@ pub struct SplitBlockParticipant {
 /// the block and whatever others do to the ball: the most found, plus headroom. A contact that is
 /// read off is no search and is charged by [`reads_paid`].
 ///
-/// Reckoned from the counts of an earlier form of the step, the dearest frame of the lists takes 558,
-/// 635, 706 and 799 at 4, 5, 6 and 8 substeps. That is the largest found over 78,720 frames: drops,
-/// pushes, balls set down by hand, off the middle and sliding along. The lists are no bound, and a
-/// rarer frame may take more.
+/// Counted, the dearest frame takes 558, 653, 715 and 829 at 4, 5, 6 and 8 substeps. That is the
+/// largest found over the 78,720 frames that are timed and 9,600 random ones: drops, pushes, balls set
+/// down by hand, off the middle and sliding along. The lists are no bound, and a rarer frame may take
+/// more.
 #[must_use]
 pub const fn looks_paid(substeps: usize) -> usize {
     substeps.saturating_mul(70).saturating_add(400)
@@ -266,7 +266,7 @@ pub const fn looks_paid(substeps: usize) -> usize {
 /// Contacts read off that a frame of `substeps` is charged for: in the slit, while the crack goes,
 /// the lean is looked for once for each place aside, and each contact follows from it.
 ///
-/// Reckoned as for [`looks_paid`], 275, 342, 403 and 522 at 4, 5, 6 and 8 substeps, the largest found
+/// Counted as for [`looks_paid`], 276, 338, 399 and 518 at 4, 5, 6 and 8 substeps, the largest found
 /// over the same frames and no bound either.
 #[must_use]
 pub const fn reads_paid(substeps: usize) -> usize {
