@@ -1,0 +1,88 @@
+name: Split block package
+on:
+  push:
+    branches: ['wip/20270102-split-block-package']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  package:
+    name: Browser package of one commit, its digest and the rows for the drawings
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: here
+      - uses: actions/checkout@v5
+        with:
+          ref: 2ba3e8c368066041b472a62047d34a93eab14657
+          path: ALICE-Physics
+      - name: the commit
+        working-directory: ALICE-Physics
+        run: |
+          git rev-parse HEAD | tee ../head.txt
+          echo "status: [$(git status --porcelain)]" | tee -a ../head.txt
+          [ "$(git rev-parse HEAD)" = 2ba3e8c368066041b472a62047d34a93eab14657 ] && [ -z "$(git status --porcelain)" ]
+      - name: toolchain of the repository
+        working-directory: ALICE-Physics
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add wasm32-unknown-unknown
+          rustc --version | grep -F 'rustc 1.98.1 '
+          echo "version=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)" >> "$GITHUB_OUTPUT"
+        id: wbg
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: build and check the package
+        working-directory: ALICE-Physics
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - name: the same wasm file for node, the digest and the rows
+        working-directory: ALICE-Physics
+        run: |
+          set -o pipefail
+          w=target/neutral/wasm32-unknown-unknown/release/alice_physics.wasm
+          wasm-bindgen --target nodejs --out-name alice_physics --out-dir "$RUNNER_TEMP/node" "$w"
+          mkdir -p "$RUNNER_TEMP/up"
+          ALICE_JS_PKG="$RUNNER_TEMP/node" node --test --test-reporter=tap --test-name-pattern="digest is the golden|a ball splits a block" tests/js/bindings.test.mjs | tee "$RUNNER_TEMP/up/digest.txt"
+          [ "$(grep -v '# SKIP' "$RUNNER_TEMP/up/digest.txt" | grep -c '^ok .*split')" = 2 ]
+          node ../here/run.mjs "$RUNNER_TEMP/node" "$RUNNER_TEMP/up" | tee "$RUNNER_TEMP/up/scenes.txt"
+      - name: what is handed out
+        working-directory: ALICE-Physics
+        run: |
+          set -o pipefail
+          up="$RUNNER_TEMP/up"
+          p=("$RUNNER_TEMP"/neutral/out/p-*.wasm)
+          [ "${#p[@]}" = 1 ]
+          {
+            cat ../head.txt
+            echo "status after the build: [$(git status --porcelain)]"
+            rustc --version
+            wasm-bindgen --version
+            node --version
+            echo "sha256 of the .wasm a page gets ($(basename "${p[0]}")): $(sha256sum < "${p[0]}")"
+            echo "sha256 of the .wasm the rows come from (before names are taken out): $(sha256sum < target/neutral/wasm32-unknown-unknown/release/alice_physics.wasm)"
+            echo "digest asked for by the test: $(grep -oE '86afa59e[0-9a-f]{56}' tests/js/bindings.test.mjs)"
+            grep -v '# SKIP' "$up/digest.txt" | grep -E '^(ok|not ok) .*split'
+            cat "$up/inputs.json"
+            echo
+            (cd "$up" && sha256sum 1-default-block-held.csv 2-split-through.csv 3-jammed-at-the-first-touch.csv 4-touched-off-the-middle.csv)
+          } | tee "$RUNNER_TEMP/proof.txt"
+          mv "$RUNNER_TEMP/proof.txt" "$up/proof.txt"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: split-block-rows
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/up/1-default-block-held.csv
+            ${{ runner.temp }}/up/2-split-through.csv
+            ${{ runner.temp }}/up/3-jammed-at-the-first-touch.csv
+            ${{ runner.temp }}/up/4-touched-off-the-middle.csv
+            ${{ runner.temp }}/up/proof.txt
