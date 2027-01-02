@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7188 |
+| 🟢 Not ignored (run by CI) | 7236 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7332** |
+| **Total** | **7380** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -213,7 +213,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7188)
+## 🟢 Not ignored (7236)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -275,6 +275,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_linear_elastic_fem.rs` | 25 |
 | `analytic_compound_wiring.rs` | 24 |
 | `analytic_physics2d_pairs.rs` | 24 |
+| `analytic_split_resident.rs` | 24 |
 | `analytic_transient_thermal_wiring.rs` | 24 |
 | `analytic_bimetal_strip.rs` | 23 |
 | `analytic_compound.rs` | 23 |
@@ -394,6 +395,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_rope_attach_wiring.rs` | 15 |
 | `analytic_sdf_body_collider.rs` | 15 |
 | `analytic_sdf_fem_mesh_wiring.rs` | 15 |
+| `analytic_split_block.rs` | 15 |
 | `analytic_thermoplastic_coupling.rs` | 15 |
 | `analytic_thick_chain_bend_statics.rs` | 15 |
 | `analytic_wind_zone_participant.rs` | 15 |
@@ -543,6 +545,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_ragdoll_wiring.rs` | 9 |
 | `analytic_rans_wall_function.rs` | 9 |
 | `analytic_rotor.rs` | 9 |
+| `analytic_split_fall.rs` | 9 |
 | `analytic_static_contact_response.rs` | 9 |
 | `analytic_structural_creep_per_material.rs` | 9 |
 | `analytic_thermoplastic_softening.rs` | 9 |

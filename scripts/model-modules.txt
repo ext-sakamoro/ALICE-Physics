@@ -116,6 +116,9 @@ E	src/gas_tube.rs
 E	src/maxwell_fdtd.rs
 E	src/bimetal_strip.rs
 E	src/river_land.rs
+E	src/split_block.rs
+E	src/split_block/fall.rs
+E	src/split_block/resident.rs
 E	src/melting_box.rs
 E	src/wave_field.rs
 E	src/molecular_dynamics.rs

@@ -1690,6 +1690,28 @@ use alice_physics::spherical_terrain as _;
 use alice_physics::spherical_terrain::central_gravity as _;
 use alice_physics::spherical_terrain::SphericalHeightField as _;
 use alice_physics::spherical_terrain::SurfaceHeight as _;
+use alice_physics::split_block as _;
+use alice_physics::split_block::looks_paid as _;
+use alice_physics::split_block::reads_paid as _;
+use alice_physics::split_block::SplitArms as _;
+use alice_physics::split_block::SplitBall as _;
+use alice_physics::split_block::SplitBend as _;
+use alice_physics::split_block::SplitBlock as _;
+use alice_physics::split_block::SplitBlockConfig as _;
+use alice_physics::split_block::SplitBlockError as _;
+use alice_physics::split_block::SplitBlockParticipant as _;
+use alice_physics::split_block::SplitFall as _;
+use alice_physics::split_block::SplitLedger as _;
+use alice_physics::split_block::SplitOutside as _;
+use alice_physics::split_block::SplitPlace as _;
+use alice_physics::split_block::SplitReason as _;
+use alice_physics::split_block::SplitRefusal as _;
+use alice_physics::split_block::SplitRest as _;
+use alice_physics::split_block::SplitSaid as _;
+use alice_physics::split_block::SplitTouch as _;
+use alice_physics::split_block::SPLIT_BLOCK_OBS_DOWN as _;
+use alice_physics::split_block::SPLIT_BLOCK_OBS_TIP as _;
+use alice_physics::split_block::SPLIT_BLOCK_PARTICIPANT_KIND as _;
 use alice_physics::static_collider as _;
 use alice_physics::static_collider::StaticCollider as _;
 use alice_physics::structural_solver as _;
@@ -2255,7 +2277,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2237 paths, checked at compile time
+    // 2259 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

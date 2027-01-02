@@ -334,6 +334,56 @@ function land(a) {
   return out;
 }
 
+// a block split by a ball that is thrown at it and pushed on the way
+function split(a) {
+  // a world that slows no motion down
+  const w = a.fresh();
+  a.call(w, "setGravity", 0, -9.81, 0);
+  a.call(w, "setSubsteps", 8);
+  const out = {};
+  const add = (strength) => a.call(w, "addSplitBlock", 0, 2, 0, 0.01, 0.005, 0.3, 0.008325, 0.015, 0.19, 1.82e9, 380, 1190, strength, 0.24);
+  const ball = (x, y) => {
+    const b = id(a.call(w, "addDynamicBody", x, y, 0, 0.2082), "addDynamicBody");
+    if (a.call(w, "setCollisionRadius", b, 0.0185) !== true) throw new Error("setCollisionRadius was refused");
+    return b;
+  };
+  const block = id(add(1.6e8), "addSplitBlock");
+  const first = ball(0, 2.1);
+  out.weak = refusedAs("weak", () => add(1e6));
+  if (a.call(w, "listSplitBall", block, first) !== true) throw new Error("listSplitBall was refused");
+  a.call(w, "setVelocity", first, 0, -1, 0);
+  out.reason = refusedAs("substep", () => {
+    try {
+      a.call(w, "step", 1 / 29);
+    } catch (e) {
+      // the error's own name is one the renamer overwrites, the reason is a plain word
+      if (e.block !== block || e.ball !== first) throw e;
+      throw Object.assign(new Error(e.message), { name: e.reason });
+    }
+  });
+  for (let n = 0; n < 60; n++) {
+    a.call(w, "step", 1 / 60);
+    if (n === 7) a.call(w, "applyImpulse", first, 0, -0.01, 0);
+  }
+  for (const n of ["splitBlockState", "splitBlockBend", "splitBlockSearches", "splitBallMotion"]) {
+    out[n] = a.call(w, n, block);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  for (const n of ["splitBallPlace", "splitBallOutside"]) {
+    const word = a.call(w, n, block);
+    if (typeof word !== "string") throw new Error(`${n} gave no word`);
+    out[n] = new TextEncoder().encode(word);
+  }
+  out.splitBallBody = val(a.call(w, "splitBallBody", block), "splitBallBody");
+  out.splitBallCompared = val(a.call(w, "splitBallCompared", block), "splitBallCompared");
+  out.digest = a.call(w, "stateDigest");
+  if (a.call(w, "unlistSplitBall", block, first) !== true) throw new Error("unlistSplitBall was refused");
+  // one that a hand would let go deep in the slit
+  const deep = ball(0, 1.85);
+  out.deep = refusedAs("deep", () => a.call(w, "listSplitBall", block, deep));
+  return out;
+}
+
 // a small crystal that is heated: the places of its atoms, their clock and energies
 function crystal(a) {
   const w = a.world();
@@ -571,7 +621,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt, strip, land].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt, strip, land, split].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

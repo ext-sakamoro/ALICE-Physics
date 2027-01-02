@@ -977,6 +977,8 @@ pub mod melting_box;
 pub mod bimetal_strip;
 // 隆起する土地を川が削り、斜面が這い、湖が出口から抜ける地形を world の住民として走らせる
 pub mod river_land;
+// 切り込みのある塊が、二本の腕の間に落ちた玉で割れていく (梁のたわみと亀裂の釣り合い)
+pub mod split_block;
 // 平らな波の場 (ガラスと金属の中を進む Ez・Hx・Hy) を world の住民として走らせる
 pub mod wave_field;
 pub mod wave_ship;
