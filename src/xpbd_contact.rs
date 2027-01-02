@@ -26,6 +26,9 @@
 //!   29–34) is a sequential impulse on `v + ω × r` through the same `w`:
 //!   accumulated normal impulse `J ≥ 0`, restitution target `max(−e v̄, −gap/h)`
 //!   at a closing point when `e > 0`, dynamic friction capped at `μ (λ/h + J)`.
+//!   In a group of touching bodies that are all balls the arms of the velocity
+//!   level, the approach speed `v̄` included, are not turned with the ball: its
+//!   contact point stays below it on the normal, so spin gives no normal speed.
 //!   A speculative point (gap within `(|v_rel| + |ω| R) h + |g| h²`, for static
 //!   colliders, SDF fields and body pairs) is a contact whose target allows the
 //!   gap to close in one step; one that closes within the substep bounces from

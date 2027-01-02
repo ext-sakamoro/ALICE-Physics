@@ -33,6 +33,7 @@ use alice_physics_core::shape::Shape;
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverBackend, SolverConfig};
 use alice_physics_core::static_collider::StaticCollider;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 
 const G: f64 = 9.81;
 /// Speed passes of a group without a rebound.
@@ -43,19 +44,12 @@ fn fx(v: f64) -> Fix128 {
     Fix128::from_f64(v)
 }
 
-/// Largest speed back, largest gain of `u²` in one substep, and largest `o - u`.
-#[derive(Clone, Copy, Default)]
-struct Ceiling {
-    back: f64,
-    gain: f64,
-    lift: f64,
-}
-
-fn ceiling(ratio: f64, rebound: f64) -> Ceiling {
+/// Largest speed back.
+fn ceiling(ratio: f64, rebound: f64) -> f64 {
     const STARTS: i32 = 400;
     let q = ratio / (1.0 + ratio);
     let qn = q.powi(PASSES);
-    let mut most = Ceiling::default();
+    let mut most = 0.0_f64;
     for start in 0..STARTS {
         let mut o = -f64::from(start) / f64::from(STARTS);
         let mut u = -1.0_f64;
@@ -75,9 +69,7 @@ fn ceiling(ratio: f64, rebound: f64) -> Ceiling {
             } else {
                 w - give
             };
-            most.back = most.back.max(x);
-            most.gain = most.gain.max(x * x - u * u);
-            most.lift = most.lift.max(d);
+            most = most.max(x);
             u = x;
             o = after;
             if o < -1e-9 && u > 0.0 {
@@ -86,6 +78,42 @@ fn ceiling(ratio: f64, rebound: f64) -> Ceiling {
         }
     }
     most
+}
+
+/// Largest gain of energy in one substep over that of the hit, and largest overlap a place pass
+/// met, at rebound 0: both balls followed one contact after the other, the ground first. Places
+/// over `V h` and speeds over `V`, each ball's place counted from where the three just touch.
+fn gain_with_the_ground_first(ratio: f64) -> (f64, f64) {
+    const STARTS: i32 = 400;
+    let q = ratio / (1.0 + ratio);
+    let (mut gain, mut overlap) = (0.0_f64, 0.0_f64);
+    for start in 0..STARTS {
+        let (mut low, mut v) = (0.0_f64, 0.0_f64);
+        let (mut high, mut u) = (f64::from(start) / f64::from(STARTS), -1.0_f64);
+        for _ in 0..400 {
+            let before = v * v / ratio + u * u;
+            let ground = (-(low + v)).max(0.0);
+            let lifted = low + v + ground;
+            let met = (lifted - (high + u)).max(0.0);
+            let pair = q * met;
+            let (a, b) = (lifted - pair, high + u + pair / ratio);
+            overlap = overlap.max(met);
+            (v, u) = (a - low, b - high);
+            (low, high) = (a, b);
+            let (mut under, mut between) = (0.0_f64, 0.0_f64);
+            for _ in 0..PASSES {
+                let push = (under - a.max(0.0) - v).max(-ground);
+                v += push - under;
+                under = push;
+                let push = (between + q * (-(b - a).max(0.0) - (u - v))).max(-pair);
+                v -= push - between;
+                u += (push - between) / ratio;
+                between = push;
+            }
+            gain = gain.max(v * v / ratio + u * u - before);
+        }
+    }
+    (gain, overlap)
 }
 
 /// A world without damping and friction whose every contact has the rebound `e`.
@@ -146,6 +174,8 @@ struct Fall {
     back: f64,
     gain: f64,
     least_push: f64,
+    /// Whether the heavy ball reaches the ground in the substep in which the balls meet.
+    reaches_ground: bool,
 }
 
 /// The heavy ball (mass `ratio`, same density as the light one of 1 kg) comes down on it.
@@ -197,6 +227,21 @@ fn fall(ratio: f64, e: f64, v: f64, gap: f64, per_frame: u32) -> Fall {
         back: back / arrival,
         gain: gain / hit,
         least_push: least_push / arrival,
+        reaches_ground: reaches_ground(v, gap, h),
+    }
+}
+
+/// Whether at the predicted place of the substep in which the balls meet the heavy ball's gap
+/// to the ground is smaller than its way in that substep plus `g h²`, the margin with which
+/// contacts are looked for.
+fn reaches_ground(v: f64, mut gap: f64, h: f64) -> bool {
+    let mut way = v * h;
+    loop {
+        way += G * h * h;
+        gap -= way;
+        if gap <= 0.0 {
+            return 2.0 * LIGHT + gap < way + G * h * h;
+        }
     }
 }
 
@@ -225,10 +270,17 @@ fn the_ceilings_are_the_ones_of_the_law() {
         (8.0, 0.3, 0.192),
     ];
     for (ratio, e, share) in want.into_iter().chain(with_rebound) {
-        let got = ceiling(ratio, e).back;
+        let got = ceiling(ratio, e);
         assert!(
             (got - share).abs() < 6e-4,
             "{ratio}:1 e {e}: {got:.4}, worked out {share}"
+        );
+    }
+    for (ratio, share) in [(2.0, 0.0), (4.0, 0.000_76), (8.0, 0.002_63)] {
+        let (got, _) = gain_with_the_ground_first(ratio);
+        assert!(
+            (got - share).abs() < 6e-6,
+            "{ratio}:1 energy: {got:.6}, worked out {share}"
         );
     }
 }
@@ -236,56 +288,50 @@ fn the_ceilings_are_the_ones_of_the_law() {
 /// Rebound 0: the speed back, the energy a substep gains, and the sign of the push.
 #[test]
 fn a_heavy_ball_on_a_light_one_stays_down_without_a_rebound() {
-    let (mut compared, mut bad) = (0, Vec::new());
+    let (mut speed, mut energy, mut push) = (Bar::default(), Bar::default(), Bar::default());
     for ratio in [2.0, 4.0, 8.0] {
-        let law = ceiling(ratio, 0.0);
+        let share = ceiling(ratio, 0.0);
+        let (gain, overlap) = gain_with_the_ground_first(ratio);
         let q = ratio / (1.0 + ratio);
         for f in falls(ratio, 0.0) {
-            compared += 1;
             let fallen = G * f.h / f.arrival;
-            let back = law.back + fallen;
-            let gain = law.gain + 2.0 * fallen * (1.0 - q) * law.lift;
-            if f.back > back {
-                bad.push(format!("SPEED {}: {:.4} over {back:.4}", f.label, f.back));
-            }
-            if f.gain > gain {
-                bad.push(format!("ENERGY {}: {:.5} over {gain:.5}", f.label, f.gain));
-            }
-            if f.least_push < -1e-9 {
-                bad.push(format!("PULL {}: {:.3e}", f.label, f.least_push));
-            }
+            speed.hold(&f.label, f.back - share - fallen);
+            // The light ball, pushed `q` of an overlap into the ground, is set up again.
+            let height = 2.0 * fallen * (1.0 - q) * overlap;
+            energy.hold(&f.label, f.gain - gain - height);
+            push.hold(&f.label, -1e-9 - f.least_push);
         }
     }
-    assert_eq!(compared, 144);
-    assert!(
-        bad.is_empty(),
-        "{} red of {compared} falls:\n{}",
-        bad.len(),
-        bad.join("\n")
-    );
+    let mut red = speed.close("speed back, rebound 0", 144);
+    red.extend(energy.close("energy gained in a step, rebound 0", 144));
+    red.extend(push.close("pull", 144));
+    assert!(red.is_empty(), "{}", red.join("\n"));
 }
 
-/// Rebound 0.3, the default of a body.
+/// Rebound 0.3, the default of a body. Where the ground is within one substep's reach of the
+/// heavy ball it also bounces off the ground itself, with up to 0.3 of its speed.
 #[test]
 fn a_heavy_ball_on_a_light_one_comes_back_slowly_with_the_default_rebound() {
-    let (mut compared, mut bad) = (0, Vec::new());
+    let (mut speed, mut reach) = (Bar::default(), 0);
     for ratio in [1.0, 2.0, 4.0, 8.0] {
-        let law = ceiling(ratio, 0.3);
+        let share = ceiling(ratio, 0.3);
+        let right = one_hit_after_the_other(1.0, ratio, 0.3).1;
+        let mut largest = f64::MIN;
         for f in falls(ratio, 0.3) {
-            compared += 1;
-            let back = law.back + G * f.h / f.arrival;
-            if f.back > back {
-                bad.push(format!("SPEED {}: {:.4} over {back:.4}", f.label, f.back));
-            }
+            let most = if f.reaches_ground {
+                share.max(0.3)
+            } else {
+                share
+            };
+            reach += usize::from(f.reaches_ground);
+            largest = largest.max(f.back);
+            speed.hold(&f.label, f.back - most - G * f.h / f.arrival);
         }
+        println!("BACK {ratio}:1 e 0.3: most {largest:.4}, right {right:.4}");
     }
-    assert_eq!(compared, 192);
-    assert!(
-        bad.is_empty(),
-        "{} red of {compared} falls:\n{}",
-        bad.len(),
-        bad.join("\n")
-    );
+    assert_eq!(reach, 32);
+    let red = speed.close("speed back, rebound 0.3", 192);
+    assert!(red.is_empty(), "{}", red.join("\n"));
 }
 
 /// A named scene and what was read from it.
@@ -620,21 +666,60 @@ fn aslant() -> Vec<Aslant> {
 /// Within 1 % of the speed of the hit.
 #[test]
 fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
-    let (mut compared, mut bad) = (0, Vec::new());
+    let mut lost = Bar::default();
     for a in aslant() {
-        compared += 1;
         let want = a.slips.min(a.rolls);
-        if (a.lost - want).abs() > 0.01 * a.down {
-            bad.push(format!("{}: {:.5}, right {want:.5}", a.label, a.lost));
+        lost.hold(&a.label, (a.lost - want).abs() / a.down - 0.01);
+    }
+    let red = lost.close("speed lost aslant", 216);
+    assert!(red.is_empty(), "{}", red.join("\n"));
+}
+
+/// A ball of 1 kg that already spins lands on flat ground without gravity. Its contact point
+/// slips with `c = along + R spin`; it comes up with `e` times its speed down, and its speed
+/// along the ground changes against `c` by the smaller of `mu (1 + e) down` and `2/7 |c|` (as
+/// for [`aslant`]). Both within 1 % of the speed of the hit.
+#[test]
+fn a_ball_that_spins_lands_like_one_whose_contact_point_slips() {
+    let (mut up, mut along_ground) = (Bar::default(), Bar::default());
+    for mu in [0.2, 0.5] {
+        for e in [0.0, 0.3, 0.8] {
+            for down in [1.0, 3.0] {
+                for along in [0.0, 2.0] {
+                    for spin in [-20.0, -5.0, 5.0, 20.0] {
+                        for gap in [1e-3, 7e-3] {
+                            for per_frame in [1, 4, 8] {
+                                let (mut w, m) = rough_world(0.0, 1, 1, mu, e);
+                                add_flat_ground(&mut w);
+                                let ball = add_resting(&mut w, m, &[(1.0, 0.0, 0.5 + gap)])[0];
+                                w.bodies[ball].velocity =
+                                    Vec3Fix::new(fx(along), fx(-down), Fix128::ZERO);
+                                w.bodies[ball].angular_velocity =
+                                    Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, fx(spin));
+                                for _ in 0..20 * per_frame {
+                                    w.step(Fix128::from_ratio(1, 60 * per_frame))
+                                        .expect("nothing in this scene is refused");
+                                }
+                                let label = format!("spinning mu {mu} e {e} down {down} along {along} spin {spin} gap {gap} per frame {per_frame}");
+                                let slip: f64 = along + 0.5 * spin;
+                                let most = (mu * (1.0 + e) * down).min(2.0 / 7.0 * slip.abs());
+                                let v = w.bodies[ball].velocity;
+                                let off = [
+                                    v.y.to_f64() - e * down,
+                                    v.x.to_f64() - along + most * slip.signum(),
+                                ];
+                                up.hold(&label, off[0].abs() / down - 0.01);
+                                along_ground.hold(&label, off[1].abs() / down - 0.01);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
-    assert_eq!(compared, 216);
-    assert!(
-        bad.is_empty(),
-        "{} red of {compared} falls:\n{}",
-        bad.len(),
-        bad.join("\n")
-    );
+    let mut red = up.close("speed up of a spinning ball", 576);
+    red.extend(along_ground.close("speed along of a spinning ball", 576));
+    assert!(red.is_empty(), "{}", red.join("\n"));
 }
 
 /// Worlds in which every group of touching bodies has a body that is no plain ball (a box, a
@@ -755,4 +840,240 @@ fn print_the_rows_held_against_the_engine_before() {
         println!("BEFORE\tbits {name}\t{digest}");
     }
     assert_eq!(others.len(), 42);
+}
+
+/// The rows of the engine before the change, by name: printed by the test above on the commit
+/// before it, never written again.
+fn before() -> HashMap<&'static str, Vec<&'static str>> {
+    include_str!("data/speed_pass_before.tsv")
+        .lines()
+        .map(|line| {
+            let mut cells = line.split('\t');
+            (cells.next().expect("a name"), cells.collect())
+        })
+        .collect()
+}
+
+/// The numbers of row `name` before the change.
+fn numbers(table: &HashMap<&str, Vec<&str>>, name: &str) -> Vec<f64> {
+    table
+        .get(name)
+        .unwrap_or_else(|| panic!("no row {name}"))
+        .iter()
+        .map(|x| x.parse().expect("a number"))
+        .collect()
+}
+
+/// A count of compared rows and the red ones.
+#[derive(Default)]
+struct Bar {
+    compared: usize,
+    red: Vec<String>,
+    largest: f64,
+}
+
+impl Bar {
+    /// `excess` over what is allowed (at most 0), for row `name`.
+    fn hold(&mut self, name: &str, excess: f64) {
+        self.largest = if self.compared == 0 {
+            excess
+        } else {
+            self.largest.max(excess)
+        };
+        self.compared += 1;
+        if excess > 0.0 {
+            self.red.push(format!("{name}: over by {excess:.5}"));
+        }
+    }
+
+    /// Prints the bar and gives its red rows, so that a test shows all its bars before it fails.
+    #[must_use]
+    fn close(self, what: &str, rows: usize) -> Vec<String> {
+        println!(
+            "BAR {what}: compared {}, red {}, nearest {:.5}",
+            self.compared,
+            self.red.len(),
+            self.largest
+        );
+        assert_eq!(self.compared, rows, "{what}");
+        self.red
+            .iter()
+            .map(|row| format!("{what}: {row}"))
+            .collect()
+    }
+}
+
+/// Speeds up of two balls after every hit of them and of the lower one with the ground, one
+/// after the other (momentum and rebound of each hit, no gravity); the upper comes down with 1.
+fn one_hit_after_the_other(lower: f64, upper: f64, e: f64) -> (f64, f64) {
+    let (mut a, mut b) = (0.0_f64, -1.0_f64);
+    let reduced = lower * upper / (lower + upper);
+    for _ in 0..100_000 {
+        if b - a < -1e-12 {
+            let push = reduced * (1.0 + e) * (a - b);
+            a -= push / lower;
+            b += push / upper;
+        } else if a < -1e-12 {
+            a *= -e;
+        } else {
+            break;
+        }
+    }
+    (a, b)
+}
+
+/// With a rebound the heavy ball comes back no faster than before. At a strong rebound it comes
+/// back too slowly: how many falls end farther from the right speed than before, by over 1 % of
+/// the energy of the hit, and by how much at most, is held at what the law gives.
+#[test]
+fn a_fall_with_a_rebound_against_the_engine_before() {
+    let table = before();
+    let mut faster = Bar::default();
+    for ratio in [1.0, 2.0, 4.0, 8.0] {
+        for f in falls(ratio, 0.3) {
+            let name = format!("fall {}", f.label);
+            faster.hold(&name, f.back - numbers(&table, &name)[0] - 0.01);
+        }
+    }
+    let mut farther = Bar::default();
+    // Falls farther off and the largest distance, at 1, 2, 4 and 8 to 1.
+    let named = [
+        (0.5, [(0, 0.0), (1, 0.010), (0, 0.0), (0, 0.0)]),
+        (0.8, [(0, 0.0), (36, 0.056), (42, 0.126), (40, 0.106)]),
+        (1.0, [(0, 0.0), (8, 0.014), (38, 0.123), (44, 0.137)]),
+    ];
+    for (e, rows) in named {
+        for (ratio, (most_falls, most)) in [1.0, 2.0, 4.0, 8.0].into_iter().zip(rows) {
+            let right = one_hit_after_the_other(1.0, ratio, e).1.max(0.0).powi(2);
+            let off = |back: f64| (back.max(0.0).powi(2) - right).abs();
+            let (mut count, mut largest) = (0, 0.0_f64);
+            for f in falls(ratio, e) {
+                let was = numbers(&table, &format!("fall {}", f.label))[0];
+                let more = off(f.back) - off(was);
+                if more > 0.01 {
+                    count += 1;
+                    largest = largest.max(more);
+                }
+            }
+            let name = format!("{ratio}:1 e {e}");
+            println!(
+                "FARTHER {name}: {count} of 48, most {largest:.4}; named {most_falls}, {most}"
+            );
+            farther.hold(
+                &format!("{name} falls {count}"),
+                f64::from(count - most_falls),
+            );
+            // The named figures are rounded to 0.1 %.
+            farther.hold(&format!("{name} most"), largest - most - 5e-4);
+        }
+    }
+    let mut red = faster.close("no faster than before at 0.3", 192);
+    red.extend(farther.close("farther from the right end, strong rebound", 24));
+    assert!(red.is_empty(), "{}", red.join("\n"));
+}
+
+/// Two balls on the ground hit with a rebound: no more energy gained than before, and where the
+/// right end is known (no gravity) not farther from it, both by 1 % of the hit.
+#[test]
+fn a_hit_on_two_balls_against_the_engine_before() {
+    let table = before();
+    let (mut rise, mut jump, mut end) = (Bar::default(), Bar::default(), Bar::default());
+    for (name, now) in hits() {
+        let was = numbers(&table, &name);
+        rise.hold(&name, now[0] - was[0].max(0.0) - 0.01);
+        jump.hold(&name, now[1] - was[1].max(0.0) - 0.01);
+        if !name.contains(" g 0 ") {
+            continue;
+        }
+        let words: Vec<&str> = name.split(' ').collect();
+        let (upper, e): (f64, f64) = (
+            words[2].parse().expect("a mass"),
+            words[8].parse().expect("a rebound"),
+        );
+        let (a, b) = one_hit_after_the_other(2.0, upper, e);
+        // Energy left over that of the hit, less 1: what the row holds.
+        let right = 2.0 / upper * a * a + b * b - 1.0;
+        let named = match name.strip_prefix("hit upper 3 g 0 gap 0 ") {
+            Some("e 0.8 substeps 1 iterations 1") => 0.0775,
+            Some("e 0.8 substeps 4 iterations 1" | "e 0.8 substeps 8 iterations 1") => 0.0785,
+            Some("e 0.75 substeps 1 iterations 1") => 0.0115,
+            _ => 0.01,
+        };
+        end.hold(
+            &name,
+            (now[2] - right).abs() - (was[2] - right).abs() - named,
+        );
+    }
+    let mut red = rise.close("energy over the start", 272);
+    red.extend(jump.close("energy gained in a step", 272));
+    red.extend(end.close("distance to the right end", 2 * 4 * 3 * 2 + 12 * 11 - 4));
+    assert!(red.is_empty(), "{}", red.join("\n"));
+}
+
+/// A resting column hit with a rebound: the rule changes between substeps with and without a
+/// bounce, and that moves nothing it did not move before.
+#[test]
+fn a_column_hit_from_above_against_the_engine_before() {
+    let table = before();
+    let parts = [
+        ("resting balls, height", 0.001),
+        ("resting balls, speed up", 0.01),
+        ("hitting ball, height", 0.001),
+        ("hitting ball, speed up", 0.01),
+        ("sinking", 0.005),
+        ("speed in the last second", 0.01),
+    ];
+    let mut bars = parts.map(|_| Bar::default());
+    for (name, now) in columns() {
+        let was = numbers(&table, &name);
+        for (k, (bar, (_, more))) in bars.iter_mut().zip(parts).enumerate() {
+            let most = match (k, name.as_str()) {
+                // Named, rounded to 0.01 m/s.
+                (1, "column 3 mass 3 v 1 e 0.8 substeps 1 ground first") => 0.785,
+                (1, "column 3 mass 3 v 1 e 0.8 substeps 4 ground first") => 0.735,
+                _ => was[k] + more,
+            };
+            bar.hold(&name, now[k] - most);
+        }
+    }
+    let mut red = Vec::new();
+    for (bar, (what, _)) in bars.into_iter().zip(parts) {
+        red.extend(bar.close(what, 324));
+    }
+    assert!(red.is_empty(), "{}", red.join("\n"));
+}
+
+/// Balls at rest are no faster and no deeper than before; a world whose every group has a body
+/// that is no plain ball is the same to the bit.
+#[test]
+fn rest_and_other_bodies_against_the_engine_before() {
+    let table = before();
+    let (mut speed, mut depth, mut groups) = (Bar::default(), Bar::default(), [0; 3]);
+    for (name, now) in rests() {
+        let was = numbers(&table, &name);
+        // At rest before, nearly, or still moving in the last second.
+        let group = usize::from(was[2] > 0.001) + usize::from(was[2] > 0.01);
+        groups[group] += 1;
+        if group == 2 && name.contains("pyramid") {
+            println!("PYRAMID {name}: before {was:?}, now {now:?}");
+            continue;
+        }
+        let (faster, deeper) = if group == 0 {
+            (0.001, 1e-4)
+        } else {
+            (0.01, 0.005)
+        };
+        depth.hold(&name, now[0] - was[0] - deeper);
+        speed.hold(&name, now[2] - was[2] - faster);
+    }
+    assert_eq!(groups, [34, 0, 38]);
+    let mut same = Bar::default();
+    for (name, digest) in with_others() {
+        let was = table[format!("bits {name}").as_str()][0];
+        same.hold(&name, if digest == was { 0.0 } else { 1.0 });
+    }
+    let mut red = same.close("same bits", 42);
+    red.extend(depth.close("depth at rest", 52));
+    red.extend(speed.close("speed at rest", 52));
+    assert!(red.is_empty(), "{}", red.join("\n"));
 }

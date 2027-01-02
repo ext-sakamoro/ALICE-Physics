@@ -49,6 +49,7 @@ use alloc::vec::Vec;
 use rayon::prelude::*;
 
 mod participants;
+mod speed_groups;
 mod world_ccd;
 mod world_snapshot;
 pub use participants::DeclareFieldError;
@@ -3663,6 +3664,42 @@ impl PhysicsWorld {
         }
     }
 
+    /// The group of balls each contact is solved in ([`speed_groups`]). A ball is a body with
+    /// a collision radius of its own and nothing else to meet others with: no convex
+    /// collider, no distance field.
+    fn ball_groups(&self, live: &[bool]) -> Vec<Option<usize>> {
+        let carriers: Vec<usize> = self
+            .sdf_colliders
+            .iter()
+            .map(|c| c.body_index)
+            .filter(|&i| i < self.bodies.len())
+            .collect();
+        let ball = |i: &usize| {
+            self.body_collision_radii
+                .get(*i)
+                .is_some_and(Option::is_some)
+                && self.body_colliders.get(*i).is_none_or(Option::is_none)
+                && !carriers.contains(i)
+        };
+        let contacts: Vec<speed_groups::SpeedContact> = self
+            .contact_constraints
+            .iter()
+            .zip(live)
+            .map(|(c, &live)| {
+                if !live {
+                    return speed_groups::SpeedContact::default();
+                }
+                let moving = [c.body_a, c.body_b]
+                    .map(|i| (!self.contact_body(i).inv_mass.is_zero()).then_some(i));
+                speed_groups::SpeedContact {
+                    moving,
+                    balls: moving.iter().flatten().all(&ball),
+                }
+            })
+            .collect();
+        speed_groups::ball_groups(self.bodies.len(), &contacts)
+    }
+
     /// The restitution of the block `first .. first + len` (one manifold),
     /// solved together: the impulses `j ≥ 0` that raise each point's normal
     /// velocity to at least its target, through the coupling of the points
@@ -3673,6 +3710,7 @@ impl PhysicsWorld {
         &mut self,
         first: usize,
         len: usize,
+        ball: bool,
         targets: &[Fix128],
         accumulated: &mut [Fix128],
         h: Fix128,
@@ -3689,7 +3727,7 @@ impl PhysicsWorld {
         let mut gap = [Fix128::ZERO; BLOCK_MAX];
         let mut old = [Fix128::ZERO; BLOCK_MAX];
         for k in 0..len {
-            let (r_a, r_b) = self.contact_arms(first + k);
+            let (r_a, r_b) = self.speed_arms(first + k, ball);
             ra[k] = r_a;
             rb[k] = r_b;
             n[k] = self.contact_constraints[first + k].contact.normal;
@@ -3740,10 +3778,14 @@ impl PhysicsWorld {
         }
     }
 
-    /// The arms of contact `i` at the present turn of its bodies.
-    fn contact_arms(&self, i: usize) -> (Vec3Fix, Vec3Fix) {
+    /// The arms of contact `i` in the speed pass: those of the detection between balls
+    /// (`ball`), at the present turn of its bodies otherwise.
+    fn speed_arms(&self, i: usize, ball: bool) -> (Vec3Fix, Vec3Fix) {
         let c = self.contact_constraints[i];
         let anchor = self.contact_anchor(i);
+        if ball {
+            return (anchor.r_a, anchor.r_b);
+        }
         (
             crate::xpbd_contact::arm(anchor.r_a, self.contact_turn_of(c.body_a)),
             crate::xpbd_contact::arm(anchor.r_b, self.contact_turn_of(c.body_b)),
@@ -6471,6 +6513,31 @@ impl PhysicsWorld {
         // (bool の OR は結合的・可換なので rayon の実行順に依存しない)
         let overflow = core::sync::atomic::AtomicBool::new(false);
 
+        let num_contacts = self.contact_constraints.len();
+        // Which contacts take part: not a sensor's, not discarded by the
+        // substep's hook / modifier pre-pass (the position pass skipped it), and
+        // with a body that can move. Kept contacts read the friction /
+        // restitution the pre-pass wrote back.
+        let live: Vec<bool> = (0..num_contacts)
+            .map(|i| {
+                let constraint = self.contact_constraints[i];
+                let (body_a, body_b) = (
+                    self.contact_body(constraint.body_a),
+                    self.contact_body(constraint.body_b),
+                );
+                #[cfg(feature = "std")]
+                if self.contact_discarded.get(i).copied().unwrap_or(false) {
+                    return false;
+                }
+                !(body_a.is_sensor || body_b.is_sensor)
+                    && body_a.inv_mass + body_b.inv_mass >= W_SUM_EPSILON
+            })
+            .collect();
+        // Groups of touching balls. The point a ball touches with stays where the surface
+        // is, however the ball turns, so in them the arms are the ones of the detection
+        // (`speed_arms`); turned with the ball, spin would count as normal speed.
+        let groups = self.ball_groups(&live);
+
         // --- Phase 0: Record the pre-solve normal velocity v̄_n per contact ---
         // `velocity` still holds the substep's predicted velocity (gravity
         // applied in `integrate_positions`, untouched by the position solve),
@@ -6478,9 +6545,9 @@ impl PhysicsWorld {
         // The velocity is that of the contact point (`v + ω × r`, Müller et
         // al. 2020 eq. (29)) at the arms the position solve left.
         self.contact_pre_vn.clear();
-        for i in 0..self.contact_constraints.len() {
+        for i in 0..num_contacts {
             let constraint = self.contact_constraints[i];
-            let (r_a, r_b) = self.contact_arms(i);
+            let (r_a, r_b) = self.speed_arms(i, groups[i].is_some());
             let relative = crate::xpbd_contact::point_velocity(
                 &self.contact_body(constraint.body_a),
                 &self.contact_body(constraint.body_b),
@@ -6561,26 +6628,6 @@ impl PhysicsWorld {
         // (the same rule as the 2D solver). The factor 2 is derived in, and
         // held at both sides by, tests/analytic_restitution_threshold.rs.
         let restitution_threshold = self.config.gravity.length() * dt * Fix128::from_int(2);
-        let num_contacts = self.contact_constraints.len();
-        // Which contacts take part: not a sensor's, not discarded by the
-        // substep's hook / modifier pre-pass (the position pass skipped it), and
-        // with a body that can move. Kept contacts read the friction /
-        // restitution the pre-pass wrote back.
-        let live: Vec<bool> = (0..num_contacts)
-            .map(|i| {
-                let constraint = self.contact_constraints[i];
-                let (body_a, body_b) = (
-                    self.contact_body(constraint.body_a),
-                    self.contact_body(constraint.body_b),
-                );
-                #[cfg(feature = "std")]
-                if self.contact_discarded.get(i).copied().unwrap_or(false) {
-                    return false;
-                }
-                !(body_a.is_sensor || body_b.is_sensor)
-                    && body_a.inv_mass + body_b.inv_mass >= W_SUM_EPSILON
-            })
-            .collect();
         // Restitution (Müller, Macklin, Chentanez, Jeschke, Kim, "Detailed
         // Rigid Body Simulation with Extended Position Based Dynamics", SCA
         // 2020, eq. (34)): the target normal velocity of the contact point is
@@ -6595,7 +6642,7 @@ impl PhysicsWorld {
                     return Fix128::ZERO;
                 }
                 let constraint = self.contact_constraints[i];
-                let (r_a, r_b) = self.contact_arms(i);
+                let (r_a, r_b) = self.speed_arms(i, groups[i].is_some());
                 let vn = crate::xpbd_contact::point_velocity(
                     &self.contact_body(constraint.body_a),
                     &self.contact_body(constraint.body_b),
@@ -6623,7 +6670,8 @@ impl PhysicsWorld {
                 let (first, len) = self.contact_block.get(i).copied().unwrap_or((i, 1));
                 if len > 1 {
                     if first == i {
-                        self.block_restitution(first, len, &targets, &mut accumulated, dt);
+                        let ball = groups[i].is_some();
+                        self.block_restitution(first, len, ball, &targets, &mut accumulated, dt);
                     }
                     continue;
                 }
@@ -6633,7 +6681,7 @@ impl PhysicsWorld {
                     self.contact_body(constraint.body_b),
                 );
                 let n = constraint.contact.normal;
-                let (r_a, r_b) = self.contact_arms(i);
+                let (r_a, r_b) = self.speed_arms(i, groups[i].is_some());
                 let w_n = crate::xpbd_contact::point_w(&body_a, &body_b, r_a, r_b, n);
                 if w_n <= Fix128::ZERO {
                     continue;
@@ -6661,7 +6709,7 @@ impl PhysicsWorld {
                 continue;
             }
             let constraint = self.contact_constraints[i];
-            let (r_a, r_b) = self.contact_arms(i);
+            let (r_a, r_b) = self.speed_arms(i, groups[i].is_some());
             let n = constraint.contact.normal;
             let (a2, b2) = (
                 self.contact_body(constraint.body_a),
@@ -12447,6 +12495,62 @@ mod tests {
             b.prev_position = b.position;
             b.prev_rotation = b.rotation;
         }
+    }
+
+    /// What counts as a ball for the speed pass: a collision radius of its own, no convex
+    /// collider, no distance field. Each body lies alone on a fixed surface.
+    #[cfg(feature = "std")]
+    #[test]
+    fn only_a_body_with_nothing_but_its_radius_is_a_ball() {
+        let mut world = quiet_world();
+        let body = || RigidBody::new_dynamic(v3(0, 0, 0), Fix128::ONE);
+        let ball = world.add_body_with_radius(body(), Fix128::ONE);
+        let bare = world.add_body(body());
+        let shaped = world.add_body_with_radius(body(), Fix128::ONE);
+        let cube = crate::shape::Shape::Box {
+            half_extents: v3(1, 1, 1),
+        };
+        assert!(world.set_body_shape(shaped, &cube));
+        let carrier = world.add_body_with_radius(body(), Fix128::ONE);
+        let field = crate::sdf_collider::ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
+        world.add_sdf_collider(
+            SdfCollider::new_dynamic(Box::new(field), carrier).expect("a field without walls"),
+        );
+        for (i, want) in [
+            (ball, true),
+            (bare, false),
+            (shaped, false),
+            (carrier, false),
+        ] {
+            world.contact_constraints.clear();
+            push_contact(&mut world, i, STATIC_BODY, Fix128::ZERO, Fix128::ZERO);
+            assert_eq!(world.ball_groups(&[true]), [want.then_some(i)], "body {i}");
+        }
+    }
+
+    /// A ball on the ground that the position solve turned: its contact point stays below it,
+    /// so the turn gives no normal speed. A body with a shape keeps its turned arm.
+    #[test]
+    fn a_ball_touches_straight_below_however_it_turned() {
+        let mut world = quiet_world();
+        let ball = world.add_body_with_radius(
+            RigidBody::new_dynamic(v3(0, 1, 0), Fix128::ONE),
+            Fix128::ONE,
+        );
+        let contact = Contact {
+            depth: Fix128::ZERO,
+            normal: v3(0, 1, 0),
+            point_a: v3(0, 0, 0),
+            point_b: v3(0, 0, 0),
+        };
+        world
+            .contact_constraints
+            .push(ContactConstraint::new(ball, STATIC_BODY, contact));
+        world.begin_contact_solve();
+        world.contact_turn[ball].turn = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, r(1, 8));
+        assert_eq!(world.speed_arms(0, true).0, v3(0, -1, 0));
+        let turned = Vec3Fix::new(r(1, 8), -Fix128::ONE, Fix128::ZERO);
+        assert_eq!(world.speed_arms(0, false).0, turned);
     }
 
     #[test]
