@@ -5093,10 +5093,11 @@ test("a split block and others beside it fit to the last unit, and not with one 
         assert.notEqual(w.addGasTube(1, 1, 1.4, ones, still, ones, false, false), undefined);
       }
       if (blockLast) assert.notEqual(medium(), undefined);
-      const before = w.stateDigest();
+      // refused for the work: `undefined`, and the world is the same to the bit
+      const before = [w.stateDigest(), w.snapshotWorld()];
       const taken = blockLast ? addSplit(w) : medium();
       assert.equal(taken !== undefined, sum === 65536, `${[gas, pulls, dragged, blockLast]}`);
-      if (taken === undefined) assert.deepEqual(w.stateDigest(), before);
+      if (taken === undefined) assert.deepEqual([w.stateDigest(), w.snapshotWorld()], before);
     }
   }
 });

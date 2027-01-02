@@ -8174,7 +8174,7 @@ mod tests {
                 if block_last {
                     assert!(add_drag_medium(&mut w, &medium).is_some());
                 }
-                let before = w.snapshot_world();
+                let before = (w.snapshot_world(), w.state_digest());
                 let taken = if block_last {
                     add_split_block(&mut w, &SPLIT_BLOCK).expect("a block that can be")
                 } else {
@@ -8185,7 +8185,7 @@ mod tests {
                 if taken.is_some() {
                     assert_eq!(residents_work(&mut w, 8), Some(sum), "{what:?}");
                 } else {
-                    assert_eq!(w.snapshot_world(), before, "{what:?}");
+                    assert_eq!((w.snapshot_world(), w.state_digest()), before, "{what:?}");
                 }
             }
         }

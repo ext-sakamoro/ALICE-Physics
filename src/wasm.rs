@@ -2740,9 +2740,16 @@ impl WasmPhysicsWorld {
     ///
     /// The block is part of the world: `stateDigest` and `snapshotWorld` keep the crack, the ball and
     /// where the energy went, and `restoreWorld` needs a block with the same numbers added in the
-    /// same order. Returns its participant index, or `undefined`, with nothing added, for a value out
-    /// of its range, more work than allowed, or a world with a fault recorded. A block that no single
-    /// number rules out throws an `Error`; its `name` is one of `SplitAddRefusal`.
+    /// same order. Returns its participant index, or `undefined` for a value out of its range or a
+    /// world with a fault recorded.
+    ///
+    /// `undefined` is also how it refuses for the work: when the block and the residents already
+    /// there would take more than 65536 together. In the same way a resident added beside a block
+    /// gives `undefined` when there is no room left. Nothing is added then, and the world stays the
+    /// same to the bit.
+    ///
+    /// A block that no single number rules out throws an `Error`; its `name` is one of
+    /// `SplitAddRefusal`.
     #[wasm_bindgen(js_name = "addSplitBlock")]
     #[allow(
         clippy::too_many_arguments,
