@@ -1,0 +1,1694 @@
+fall 1:1 e 0.3 v 1 gap 0.0001 per frame 1	1.880291499e-1
+fall 1:1 e 0.3 v 1 gap 0.001 per frame 1	1.802932441e-1
+fall 1:1 e 0.3 v 1 gap 0.003 per frame 1	1.635469594e-1
+fall 1:1 e 0.3 v 1 gap 0.007 per frame 1	1.317368351e-1
+fall 1:1 e 0.3 v 3 gap 0.0001 per frame 1	2.236610776e-1
+fall 1:1 e 0.3 v 3 gap 0.001 per frame 1	2.191903202e-1
+fall 1:1 e 0.3 v 3 gap 0.003 per frame 1	2.092856541e-1
+fall 1:1 e 0.3 v 3 gap 0.007 per frame 1	1.952204161e-1
+fall 1:1 e 0.3 v 5 gap 0.0001 per frame 1	3.838624924e-1
+fall 1:1 e 0.3 v 5 gap 0.001 per frame 1	3.811177873e-1
+fall 1:1 e 0.3 v 5 gap 0.003 per frame 1	3.750253165e-1
+fall 1:1 e 0.3 v 5 gap 0.007 per frame 1	3.628687040e-1
+fall 1:1 e 0.3 v 1 gap 0.0001 per frame 4	2.243891952e-1
+fall 1:1 e 0.3 v 1 gap 0.001 per frame 4	1.850746592e-1
+fall 1:1 e 0.3 v 1 gap 0.003 per frame 4	1.200553534e-1
+fall 1:1 e 0.3 v 1 gap 0.007 per frame 4	1.351762026e-2
+fall 1:1 e 0.3 v 3 gap 0.0001 per frame 4	2.412803482e-1
+fall 1:1 e 0.3 v 3 gap 0.001 per frame 4	2.233079874e-1
+fall 1:1 e 0.3 v 3 gap 0.003 per frame 4	1.928918214e-1
+fall 1:1 e 0.3 v 3 gap 0.007 per frame 4	1.489866146e-1
+fall 1:1 e 0.3 v 5 gap 0.0001 per frame 4	2.447462805e-1
+fall 1:1 e 0.3 v 5 gap 0.001 per frame 4	2.339521855e-1
+fall 1:1 e 0.3 v 5 gap 0.003 per frame 4	2.099924379e-1
+fall 1:1 e 0.3 v 5 gap 0.007 per frame 4	1.813106111e-1
+fall 1:1 e 0.3 v 1 gap 0.0001 per frame 8	2.280075302e-1
+fall 1:1 e 0.3 v 1 gap 0.001 per frame 8	1.579552191e-1
+fall 1:1 e 0.3 v 1 gap 0.003 per frame 8	1.550879632e-2
+fall 1:1 e 0.3 v 1 gap 0.007 per frame 8	3.111931471e-2
+fall 1:1 e 0.3 v 3 gap 0.0001 per frame 8	2.426192470e-1
+fall 1:1 e 0.3 v 3 gap 0.001 per frame 8	2.066634262e-1
+fall 1:1 e 0.3 v 3 gap 0.003 per frame 8	1.619455059e-1
+fall 1:1 e 0.3 v 3 gap 0.007 per frame 8	5.753023302e-2
+fall 1:1 e 0.3 v 5 gap 0.0001 per frame 8	2.455666521e-1
+fall 1:1 e 0.3 v 5 gap 0.001 per frame 8	2.239754273e-1
+fall 1:1 e 0.3 v 5 gap 0.003 per frame 8	1.891537857e-1
+fall 1:1 e 0.3 v 5 gap 0.007 per frame 8	1.364144465e-1
+fall 1:1 e 0.3 v 1 gap 0.0001 per frame 16	2.209717757e-1
+fall 1:1 e 0.3 v 1 gap 0.001 per frame 16	9.545031114e-2
+fall 1:1 e 0.3 v 1 gap 0.003 per frame 16	1.951897413e-2
+fall 1:1 e 0.3 v 1 gap 0.007 per frame 16	1.459323326e-2
+fall 1:1 e 0.3 v 3 gap 0.0001 per frame 16	2.403102069e-1
+fall 1:1 e 0.3 v 3 gap 0.001 per frame 16	1.849743613e-1
+fall 1:1 e 0.3 v 3 gap 0.003 per frame 16	9.713621296e-2
+fall 1:1 e 0.3 v 3 gap 0.007 per frame 16	3.196188327e-2
+fall 1:1 e 0.3 v 5 gap 0.0001 per frame 16	2.441880065e-1
+fall 1:1 e 0.3 v 5 gap 0.001 per frame 16	2.030011028e-1
+fall 1:1 e 0.3 v 5 gap 0.003 per frame 16	1.501989042e-1
+fall 1:1 e 0.3 v 5 gap 0.007 per frame 16	1.975913300e-2
+fall 2:1 e 0.3 v 1 gap 0.0001 per frame 1	2.198115520e-1
+fall 2:1 e 0.3 v 1 gap 0.001 per frame 1	2.098071691e-1
+fall 2:1 e 0.3 v 1 gap 0.003 per frame 1	1.881449492e-1
+fall 2:1 e 0.3 v 1 gap 0.007 per frame 1	1.474109302e-1
+fall 2:1 e 0.3 v 3 gap 0.0001 per frame 1	2.786468974e-1
+fall 2:1 e 0.3 v 3 gap 0.001 per frame 1	2.752911150e-1
+fall 2:1 e 0.3 v 3 gap 0.003 per frame 1	2.678569612e-1
+fall 2:1 e 0.3 v 3 gap 0.007 per frame 1	2.530833636e-1
+fall 2:1 e 0.3 v 5 gap 0.0001 per frame 1	4.008388812e-1
+fall 2:1 e 0.3 v 5 gap 0.001 per frame 1	3.983787648e-1
+fall 2:1 e 0.3 v 5 gap 0.003 per frame 1	3.929180248e-1
+fall 2:1 e 0.3 v 5 gap 0.007 per frame 1	3.820220374e-1
+fall 2:1 e 0.3 v 1 gap 0.0001 per frame 4	2.826827933e-1
+fall 2:1 e 0.3 v 1 gap 0.001 per frame 4	2.429804160e-1
+fall 2:1 e 0.3 v 1 gap 0.003 per frame 4	1.672544731e-1
+fall 2:1 e 0.3 v 1 gap 0.007 per frame 4	7.753322380e-2
+fall 2:1 e 0.3 v 3 gap 0.0001 per frame 4	3.025584394e-1
+fall 2:1 e 0.3 v 3 gap 0.001 per frame 4	2.893789594e-1
+fall 2:1 e 0.3 v 3 gap 0.003 per frame 4	2.601830897e-1
+fall 2:1 e 0.3 v 3 gap 0.007 per frame 4	2.021672664e-1
+fall 2:1 e 0.3 v 5 gap 0.0001 per frame 4	3.066348327e-1
+fall 2:1 e 0.3 v 5 gap 0.001 per frame 4	2.987480676e-1
+fall 2:1 e 0.3 v 5 gap 0.003 per frame 4	2.812418024e-1
+fall 2:1 e 0.3 v 5 gap 0.007 per frame 4	2.463111993e-1
+fall 2:1 e 0.3 v 1 gap 0.0001 per frame 8	2.908973157e-1
+fall 2:1 e 0.3 v 1 gap 0.001 per frame 8	2.122529053e-1
+fall 2:1 e 0.3 v 1 gap 0.003 per frame 8	9.271097317e-2
+fall 2:1 e 0.3 v 1 gap 0.007 per frame 8	1.171743311e-1
+fall 2:1 e 0.3 v 3 gap 0.0001 per frame 8	3.054730425e-1
+fall 2:1 e 0.3 v 3 gap 0.001 per frame 8	2.792260048e-1
+fall 2:1 e 0.3 v 3 gap 0.003 per frame 8	2.210824267e-1
+fall 2:1 e 0.3 v 3 gap 0.007 per frame 8	1.431930111e-1
+fall 2:1 e 0.3 v 5 gap 0.0001 per frame 8	3.084065812e-1
+fall 2:1 e 0.3 v 5 gap 0.001 per frame 8	2.926751919e-1
+fall 2:1 e 0.3 v 5 gap 0.003 per frame 8	2.577562278e-1
+fall 2:1 e 0.3 v 5 gap 0.007 per frame 8	1.880818260e-1
+fall 2:1 e 0.3 v 1 gap 0.0001 per frame 16	2.886712471e-1
+fall 2:1 e 0.3 v 1 gap 0.001 per frame 16	1.646741385e-1
+fall 2:1 e 0.3 v 1 gap 0.003 per frame 16	6.999537220e-2
+fall 2:1 e 0.3 v 1 gap 0.007 per frame 16	9.162268183e-2
+fall 2:1 e 0.3 v 3 gap 0.0001 per frame 16	3.047849725e-1
+fall 2:1 e 0.3 v 3 gap 0.001 per frame 16	2.524005856e-1
+fall 2:1 e 0.3 v 3 gap 0.003 per frame 16	1.675690773e-1
+fall 2:1 e 0.3 v 3 gap 0.007 per frame 16	1.238425566e-1
+fall 2:1 e 0.3 v 5 gap 0.0001 per frame 16	3.080052369e-1
+fall 2:1 e 0.3 v 5 gap 0.001 per frame 16	2.765803939e-1
+fall 2:1 e 0.3 v 5 gap 0.003 per frame 16	2.068266965e-1
+fall 2:1 e 0.3 v 5 gap 0.007 per frame 16	1.039774318e-1
+fall 4:1 e 0.3 v 1 gap 0.0001 per frame 1	2.579161177e-1
+fall 4:1 e 0.3 v 1 gap 0.001 per frame 1	2.509743601e-1
+fall 4:1 e 0.3 v 1 gap 0.003 per frame 1	2.359672717e-1
+fall 4:1 e 0.3 v 1 gap 0.007 per frame 1	2.151379993e-1
+fall 4:1 e 0.3 v 3 gap 0.0001 per frame 1	3.307051934e-1
+fall 4:1 e 0.3 v 3 gap 0.001 per frame 1	3.285414069e-1
+fall 4:1 e 0.3 v 3 gap 0.003 per frame 1	3.237484031e-1
+fall 4:1 e 0.3 v 3 gap 0.007 per frame 1	3.142254614e-1
+fall 4:1 e 0.3 v 5 gap 0.0001 per frame 1	3.744680393e-1
+fall 4:1 e 0.3 v 5 gap 0.001 per frame 1	3.726674097e-1
+fall 4:1 e 0.3 v 5 gap 0.003 per frame 1	3.686705729e-1
+fall 4:1 e 0.3 v 5 gap 0.007 per frame 1	3.606957019e-1
+fall 4:1 e 0.3 v 1 gap 0.0001 per frame 4	3.382136703e-1
+fall 4:1 e 0.3 v 1 gap 0.001 per frame 4	3.130012423e-1
+fall 4:1 e 0.3 v 1 gap 0.003 per frame 4	2.585199206e-1
+fall 4:1 e 0.3 v 1 gap 0.007 per frame 4	1.858649579e-1
+fall 4:1 e 0.3 v 3 gap 0.0001 per frame 4	3.611504179e-1
+fall 4:1 e 0.3 v 3 gap 0.001 per frame 4	3.530754979e-1
+fall 4:1 e 0.3 v 3 gap 0.003 per frame 4	3.351881080e-1
+fall 4:1 e 0.3 v 3 gap 0.007 per frame 4	2.996460650e-1
+fall 4:1 e 0.3 v 5 gap 0.0001 per frame 4	3.658533837e-1
+fall 4:1 e 0.3 v 5 gap 0.001 per frame 4	3.610614639e-1
+fall 4:1 e 0.3 v 5 gap 0.003 per frame 4	3.504249111e-1
+fall 4:1 e 0.3 v 5 gap 0.007 per frame 4	3.292019101e-1
+fall 4:1 e 0.3 v 1 gap 0.0001 per frame 8	3.512394120e-1
+fall 4:1 e 0.3 v 1 gap 0.001 per frame 8	3.025808138e-1
+fall 4:1 e 0.3 v 1 gap 0.003 per frame 8	2.127684639e-1
+fall 4:1 e 0.3 v 1 gap 0.007 per frame 8	2.339294167e-1
+fall 4:1 e 0.3 v 3 gap 0.0001 per frame 8	3.657162392e-1
+fall 4:1 e 0.3 v 3 gap 0.001 per frame 8	3.498022519e-1
+fall 4:1 e 0.3 v 3 gap 0.003 per frame 8	3.145495089e-1
+fall 4:1 e 0.3 v 3 gap 0.007 per frame 8	2.551648138e-1
+fall 4:1 e 0.3 v 5 gap 0.0001 per frame 8	3.686591929e-1
+fall 4:1 e 0.3 v 5 gap 0.001 per frame 8	3.591270606e-1
+fall 4:1 e 0.3 v 5 gap 0.003 per frame 8	3.380481510e-1
+fall 4:1 e 0.3 v 5 gap 0.007 per frame 8	2.959893782e-1
+fall 4:1 e 0.3 v 1 gap 0.0001 per frame 16	3.540986116e-1
+fall 4:1 e 0.3 v 1 gap 0.001 per frame 16	2.666784122e-1
+fall 4:1 e 0.3 v 1 gap 0.003 per frame 16	1.913725048e-1
+fall 4:1 e 0.3 v 1 gap 0.007 per frame 16	2.131601155e-1
+fall 4:1 e 0.3 v 3 gap 0.0001 per frame 16	3.667506600e-1
+fall 4:1 e 0.3 v 3 gap 0.001 per frame 16	3.351558649e-1
+fall 4:1 e 0.3 v 3 gap 0.003 per frame 16	2.713382483e-1
+fall 4:1 e 0.3 v 3 gap 0.007 per frame 16	2.449500660e-1
+fall 4:1 e 0.3 v 5 gap 0.0001 per frame 16	3.692983929e-1
+fall 4:1 e 0.3 v 5 gap 0.001 per frame 16	3.503551509e-1
+fall 4:1 e 0.3 v 5 gap 0.003 per frame 16	3.083792244e-1
+fall 4:1 e 0.3 v 5 gap 0.007 per frame 16	2.335987508e-1
+fall 8:1 e 0.3 v 1 gap 0.0001 per frame 1	3.300319770e-1
+fall 8:1 e 0.3 v 1 gap 0.001 per frame 1	3.255556876e-1
+fall 8:1 e 0.3 v 1 gap 0.003 per frame 1	3.161193573e-1
+fall 8:1 e 0.3 v 1 gap 0.007 per frame 1	3.068480125e-1
+fall 8:1 e 0.3 v 3 gap 0.0001 per frame 1	3.909901912e-1
+fall 8:1 e 0.3 v 3 gap 0.001 per frame 1	3.886106811e-1
+fall 8:1 e 0.3 v 3 gap 0.003 per frame 1	3.833399165e-1
+fall 8:1 e 0.3 v 3 gap 0.007 per frame 1	3.728681018e-1
+fall 8:1 e 0.3 v 5 gap 0.0001 per frame 1	3.371581295e-1
+fall 8:1 e 0.3 v 5 gap 0.001 per frame 1	3.360104002e-1
+fall 8:1 e 0.3 v 5 gap 0.003 per frame 1	3.334628410e-1
+fall 8:1 e 0.3 v 5 gap 0.007 per frame 1	3.283798823e-1
+fall 8:1 e 0.3 v 1 gap 0.0001 per frame 4	4.180081820e-1
+fall 8:1 e 0.3 v 1 gap 0.001 per frame 4	4.003224226e-1
+fall 8:1 e 0.3 v 1 gap 0.003 per frame 4	3.727892655e-1
+fall 8:1 e 0.3 v 1 gap 0.007 per frame 4	3.185152542e-1
+fall 8:1 e 0.3 v 3 gap 0.0001 per frame 4	4.533435125e-1
+fall 8:1 e 0.3 v 3 gap 0.001 per frame 4	4.456828008e-1
+fall 8:1 e 0.3 v 3 gap 0.003 per frame 4	4.287133296e-1
+fall 8:1 e 0.3 v 3 gap 0.007 per frame 4	4.077604299e-1
+fall 8:1 e 0.3 v 5 gap 0.0001 per frame 4	4.605993757e-1
+fall 8:1 e 0.3 v 5 gap 0.001 per frame 4	4.560780983e-1
+fall 8:1 e 0.3 v 5 gap 0.003 per frame 4	4.460423370e-1
+fall 8:1 e 0.3 v 5 gap 0.007 per frame 4	4.260182991e-1
+fall 8:1 e 0.3 v 1 gap 0.0001 per frame 8	4.404525976e-1
+fall 8:1 e 0.3 v 1 gap 0.001 per frame 8	4.052289416e-1
+fall 8:1 e 0.3 v 1 gap 0.003 per frame 8	3.452861732e-1
+fall 8:1 e 0.3 v 1 gap 0.007 per frame 8	3.559047595e-1
+fall 8:1 e 0.3 v 3 gap 0.0001 per frame 8	4.611726591e-1
+fall 8:1 e 0.3 v 3 gap 0.001 per frame 8	4.461793643e-1
+fall 8:1 e 0.3 v 3 gap 0.003 per frame 8	4.188930442e-1
+fall 8:1 e 0.3 v 3 gap 0.007 per frame 8	3.819933157e-1
+fall 8:1 e 0.3 v 5 gap 0.0001 per frame 8	4.653400146e-1
+fall 8:1 e 0.3 v 5 gap 0.001 per frame 8	4.564198926e-1
+fall 8:1 e 0.3 v 5 gap 0.003 per frame 8	4.366200270e-1
+fall 8:1 e 0.3 v 5 gap 0.007 per frame 8	4.121445445e-1
+fall 8:1 e 0.3 v 1 gap 0.0001 per frame 16	4.483876650e-1
+fall 8:1 e 0.3 v 1 gap 0.001 per frame 16	3.919707858e-1
+fall 8:1 e 0.3 v 1 gap 0.003 per frame 16	3.339791752e-1
+fall 8:1 e 0.3 v 1 gap 0.007 per frame 16	3.511706317e-1
+fall 8:1 e 0.3 v 3 gap 0.0001 per frame 16	4.639118392e-1
+fall 8:1 e 0.3 v 3 gap 0.001 per frame 16	4.342575602e-1
+fall 8:1 e 0.3 v 3 gap 0.003 per frame 16	3.996777754e-1
+fall 8:1 e 0.3 v 3 gap 0.007 per frame 16	3.742945890e-1
+fall 8:1 e 0.3 v 5 gap 0.0001 per frame 16	4.669965185e-1
+fall 8:1 e 0.3 v 5 gap 0.001 per frame 16	4.492751385e-1
+fall 8:1 e 0.3 v 5 gap 0.003 per frame 16	4.191319259e-1
+fall 8:1 e 0.3 v 5 gap 0.007 per frame 16	3.649096508e-1
+fall 1:1 e 0.5 v 1 gap 0.0001 per frame 1	2.315944840e-1
+fall 1:1 e 0.5 v 1 gap 0.001 per frame 1	2.241078192e-1
+fall 1:1 e 0.5 v 1 gap 0.003 per frame 1	2.079122427e-1
+fall 1:1 e 0.5 v 1 gap 0.007 per frame 1	1.771903309e-1
+fall 1:1 e 0.5 v 3 gap 0.0001 per frame 1	2.432771796e-1
+fall 1:1 e 0.5 v 3 gap 0.001 per frame 1	2.409197179e-1
+fall 1:1 e 0.5 v 3 gap 0.003 per frame 1	2.356973246e-1
+fall 1:1 e 0.5 v 3 gap 0.007 per frame 1	2.253197009e-1
+fall 1:1 e 0.5 v 5 gap 0.0001 per frame 1	4.999810024e-1
+fall 1:1 e 0.5 v 5 gap 0.001 per frame 1	4.998101220e-1
+fall 1:1 e 0.5 v 5 gap 0.003 per frame 1	4.994310211e-1
+fall 1:1 e 0.5 v 5 gap 0.007 per frame 1	4.986754279e-1
+fall 1:1 e 0.5 v 1 gap 0.0001 per frame 4	2.419781614e-1
+fall 1:1 e 0.5 v 1 gap 0.001 per frame 4	2.142569566e-1
+fall 1:1 e 0.5 v 1 gap 0.003 per frame 4	1.543218682e-1
+fall 1:1 e 0.5 v 1 gap 0.007 per frame 4	7.969785286e-2
+fall 1:1 e 0.5 v 3 gap 0.0001 per frame 4	2.473037067e-1
+fall 1:1 e 0.5 v 3 gap 0.001 per frame 4	2.381952978e-1
+fall 1:1 e 0.5 v 3 gap 0.003 per frame 4	2.180180055e-1
+fall 1:1 e 0.5 v 3 gap 0.007 per frame 4	1.779237438e-1
+fall 1:1 e 0.5 v 5 gap 0.0001 per frame 4	2.483787105e-1
+fall 1:1 e 0.5 v 5 gap 0.001 per frame 4	2.429376429e-1
+fall 1:1 e 0.5 v 5 gap 0.003 per frame 4	2.308601126e-1
+fall 1:1 e 0.5 v 5 gap 0.007 per frame 4	2.067616404e-1
+fall 1:1 e 0.5 v 1 gap 0.0001 per frame 8	2.413730630e-1
+fall 1:1 e 0.5 v 1 gap 0.001 per frame 8	1.868990937e-1
+fall 1:1 e 0.5 v 1 gap 0.003 per frame 8	6.587660968e-2
+fall 1:1 e 0.5 v 1 gap 0.007 per frame 8	6.509894218e-2
+fall 1:1 e 0.5 v 3 gap 0.0001 per frame 8	2.471294144e-1
+fall 1:1 e 0.5 v 3 gap 0.001 per frame 8	2.290303501e-1
+fall 1:1 e 0.5 v 3 gap 0.003 per frame 8	1.889366404e-1
+fall 1:1 e 0.5 v 3 gap 0.007 per frame 8	9.531962101e-2
+fall 1:1 e 0.5 v 5 gap 0.0001 per frame 8	2.482747785e-1
+fall 1:1 e 0.5 v 5 gap 0.001 per frame 8	2.374357978e-1
+fall 1:1 e 0.5 v 5 gap 0.003 per frame 8	2.133765289e-1
+fall 1:1 e 0.5 v 5 gap 0.007 per frame 8	1.653707266e-1
+fall 1:1 e 0.5 v 1 gap 0.0001 per frame 16	2.365814070e-1
+fall 1:1 e 0.5 v 1 gap 0.001 per frame 16	1.286650517e-1
+fall 1:1 e 0.5 v 1 gap 0.003 per frame 16	2.046544366e-1
+fall 1:1 e 0.5 v 1 gap 0.007 per frame 16	1.007780923e-1
+fall 1:1 e 0.5 v 3 gap 0.0001 per frame 16	2.455165528e-1
+fall 1:1 e 0.5 v 3 gap 0.001 per frame 16	2.094396928e-1
+fall 1:1 e 0.5 v 3 gap 0.003 per frame 16	1.295209229e-1
+fall 1:1 e 0.5 v 3 gap 0.007 per frame 16	6.720521004e-2
+fall 1:1 e 0.5 v 5 gap 0.0001 per frame 16	2.472942237e-1
+fall 1:1 e 0.5 v 5 gap 0.001 per frame 16	2.256606042e-1
+fall 1:1 e 0.5 v 5 gap 0.003 per frame 16	1.776404927e-1
+fall 1:1 e 0.5 v 5 gap 0.007 per frame 16	8.155679979e-2
+fall 2:1 e 0.5 v 1 gap 0.0001 per frame 1	2.239640346e-1
+fall 2:1 e 0.5 v 1 gap 0.001 per frame 1	2.140800952e-1
+fall 2:1 e 0.5 v 1 gap 0.003 per frame 1	1.926801980e-1
+fall 2:1 e 0.5 v 1 gap 0.007 per frame 1	1.520165663e-1
+fall 2:1 e 0.5 v 3 gap 0.0001 per frame 1	2.810077711e-1
+fall 2:1 e 0.5 v 3 gap 0.001 per frame 1	2.777059347e-1
+fall 2:1 e 0.5 v 3 gap 0.003 per frame 1	2.703913109e-1
+fall 2:1 e 0.5 v 3 gap 0.007 per frame 1	2.558553414e-1
+fall 2:1 e 0.5 v 5 gap 0.0001 per frame 1	5.341671805e-1
+fall 2:1 e 0.5 v 5 gap 0.001 per frame 1	5.316614960e-1
+fall 2:1 e 0.5 v 5 gap 0.003 per frame 1	5.260996624e-1
+fall 2:1 e 0.5 v 5 gap 0.007 per frame 1	5.150021834e-1
+fall 2:1 e 0.5 v 1 gap 0.0001 per frame 4	2.848634712e-1
+fall 2:1 e 0.5 v 1 gap 0.001 per frame 4	2.458197317e-1
+fall 2:1 e 0.5 v 1 gap 0.003 per frame 4	1.613905401e-1
+fall 2:1 e 0.5 v 1 gap 0.007 per frame 4	3.773671735e-2
+fall 2:1 e 0.5 v 3 gap 0.0001 per frame 4	3.041723903e-1
+fall 2:1 e 0.5 v 3 gap 0.001 per frame 4	2.912249601e-1
+fall 2:1 e 0.5 v 3 gap 0.003 per frame 4	2.625431626e-1
+fall 2:1 e 0.5 v 3 gap 0.007 per frame 4	2.055489604e-1
+fall 2:1 e 0.5 v 5 gap 0.0001 per frame 4	3.081314889e-1
+fall 2:1 e 0.5 v 5 gap 0.001 per frame 4	3.003852197e-1
+fall 2:1 e 0.5 v 5 gap 0.003 per frame 4	2.831908163e-1
+fall 2:1 e 0.5 v 5 gap 0.007 per frame 4	2.488824902e-1
+fall 2:1 e 0.5 v 1 gap 0.0001 per frame 8	2.927747711e-1
+fall 2:1 e 0.5 v 1 gap 0.001 per frame 8	2.154951095e-1
+fall 2:1 e 0.5 v 1 gap 0.003 per frame 8	5.057036501e-2
+fall 2:1 e 0.5 v 1 gap 0.007 per frame 8	8.084859777e-2
+fall 2:1 e 0.5 v 3 gap 0.0001 per frame 8	3.069832662e-1
+fall 2:1 e 0.5 v 3 gap 0.001 per frame 8	2.812051927e-1
+fall 2:1 e 0.5 v 3 gap 0.003 per frame 8	2.241005081e-1
+fall 2:1 e 0.5 v 3 gap 0.007 per frame 8	1.054617939e-1
+fall 2:1 e 0.5 v 5 gap 0.0001 per frame 8	3.098419367e-1
+fall 2:1 e 0.5 v 5 gap 0.001 per frame 8	2.943932643e-1
+fall 2:1 e 0.5 v 5 gap 0.003 per frame 8	2.601018502e-1
+fall 2:1 e 0.5 v 5 gap 0.007 per frame 8	1.916796223e-1
+fall 2:1 e 0.5 v 1 gap 0.0001 per frame 16	2.905237113e-1
+fall 2:1 e 0.5 v 1 gap 0.001 per frame 16	1.369245188e-1
+fall 2:1 e 0.5 v 1 gap 0.003 per frame 16	2.270919523e-2
+fall 2:1 e 0.5 v 1 gap 0.007 per frame 16	4.889811463e-2
+fall 2:1 e 0.5 v 3 gap 0.0001 per frame 16	3.062961347e-1
+fall 2:1 e 0.5 v 3 gap 0.001 per frame 16	2.548547863e-1
+fall 2:1 e 0.5 v 3 gap 0.003 per frame 16	1.408998949e-1
+fall 2:1 e 0.5 v 3 gap 0.007 per frame 16	8.625180628e-2
+fall 2:1 e 0.5 v 5 gap 0.0001 per frame 16	3.094473600e-1
+fall 2:1 e 0.5 v 5 gap 0.001 per frame 16	2.785898815e-1
+fall 2:1 e 0.5 v 5 gap 0.003 per frame 16	2.100955656e-1
+fall 2:1 e 0.5 v 5 gap 0.007 per frame 16	6.665634670e-2
+fall 4:1 e 0.5 v 1 gap 0.0001 per frame 1	2.357910371e-1
+fall 4:1 e 0.5 v 1 gap 0.001 per frame 1	2.290043282e-1
+fall 4:1 e 0.5 v 1 gap 0.003 per frame 1	2.143287515e-1
+fall 4:1 e 0.5 v 1 gap 0.007 per frame 1	1.865121343e-1
+fall 4:1 e 0.5 v 3 gap 0.0001 per frame 1	3.067517736e-1
+fall 4:1 e 0.5 v 3 gap 0.001 per frame 1	3.046063235e-1
+fall 4:1 e 0.5 v 3 gap 0.003 per frame 1	2.998538679e-1
+fall 4:1 e 0.5 v 3 gap 0.007 per frame 1	2.904112085e-1
+fall 4:1 e 0.5 v 5 gap 0.0001 per frame 1	5.344619831e-1
+fall 4:1 e 0.5 v 5 gap 0.001 per frame 1	5.326066718e-1
+fall 4:1 e 0.5 v 5 gap 0.003 per frame 1	5.284885226e-1
+fall 4:1 e 0.5 v 5 gap 0.007 per frame 1	5.202718618e-1
+fall 4:1 e 0.5 v 1 gap 0.0001 per frame 4	3.140231845e-1
+fall 4:1 e 0.5 v 1 gap 0.001 per frame 4	2.889658287e-1
+fall 4:1 e 0.5 v 1 gap 0.003 per frame 4	2.348140566e-1
+fall 4:1 e 0.5 v 1 gap 0.007 per frame 4	1.450611082e-1
+fall 4:1 e 0.5 v 3 gap 0.0001 per frame 4	3.452543416e-1
+fall 4:1 e 0.5 v 3 gap 0.001 per frame 4	3.301853520e-1
+fall 4:1 e 0.5 v 3 gap 0.003 per frame 4	3.104783626e-1
+fall 4:1 e 0.5 v 3 gap 0.007 per frame 4	2.749694182e-1
+fall 4:1 e 0.5 v 5 gap 0.0001 per frame 4	3.522249237e-1
+fall 4:1 e 0.5 v 5 gap 0.001 per frame 4	3.432064851e-1
+fall 4:1 e 0.5 v 5 gap 0.003 per frame 4	3.255772782e-1
+fall 4:1 e 0.5 v 5 gap 0.007 per frame 4	3.043492459e-1
+fall 4:1 e 0.5 v 1 gap 0.0001 per frame 8	3.290614011e-1
+fall 4:1 e 0.5 v 1 gap 0.001 per frame 8	2.781091493e-1
+fall 4:1 e 0.5 v 1 gap 0.003 per frame 8	1.748187799e-1
+fall 4:1 e 0.5 v 1 gap 0.007 per frame 8	1.958569860e-1
+fall 4:1 e 0.5 v 3 gap 0.0001 per frame 8	3.514676383e-1
+fall 4:1 e 0.5 v 3 gap 0.001 per frame 8	3.249239888e-1
+fall 4:1 e 0.5 v 3 gap 0.003 per frame 8	2.896523490e-1
+fall 4:1 e 0.5 v 3 gap 0.007 per frame 8	2.164170722e-1
+fall 4:1 e 0.5 v 5 gap 0.0001 per frame 8	3.559894588e-1
+fall 4:1 e 0.5 v 5 gap 0.001 per frame 8	3.380009882e-1
+fall 4:1 e 0.5 v 5 gap 0.003 per frame 8	3.130879418e-1
+fall 4:1 e 0.5 v 5 gap 0.007 per frame 8	2.709807557e-1
+fall 4:1 e 0.5 v 1 gap 0.0001 per frame 16	3.307659806e-1
+fall 4:1 e 0.5 v 1 gap 0.001 per frame 16	2.339951557e-1
+fall 4:1 e 0.5 v 1 gap 0.003 per frame 16	1.474050413e-1
+fall 4:1 e 0.5 v 1 gap 0.007 per frame 16	1.746172801e-1
+fall 4:1 e 0.5 v 3 gap 0.0001 per frame 16	3.521015839e-1
+fall 4:1 e 0.5 v 3 gap 0.001 per frame 16	3.101827592e-1
+fall 4:1 e 0.5 v 3 gap 0.003 per frame 16	2.401030343e-1
+fall 4:1 e 0.5 v 3 gap 0.007 per frame 16	2.060297521e-1
+fall 4:1 e 0.5 v 5 gap 0.0001 per frame 16	3.563707882e-1
+fall 4:1 e 0.5 v 5 gap 0.001 per frame 16	3.253659388e-1
+fall 4:1 e 0.5 v 5 gap 0.003 per frame 16	2.833226869e-1
+fall 4:1 e 0.5 v 5 gap 0.007 per frame 16	1.945892771e-1
+fall 8:1 e 0.5 v 1 gap 0.0001 per frame 1	3.007968211e-1
+fall 8:1 e 0.5 v 1 gap 0.001 per frame 1	2.964519174e-1
+fall 8:1 e 0.5 v 1 gap 0.003 per frame 1	2.870902107e-1
+fall 8:1 e 0.5 v 1 gap 0.007 per frame 1	2.717996498e-1
+fall 8:1 e 0.5 v 3 gap 0.0001 per frame 1	5.037023054e-1
+fall 8:1 e 0.5 v 3 gap 0.001 per frame 1	5.014509813e-1
+fall 8:1 e 0.5 v 3 gap 0.003 per frame 1	4.964645906e-1
+fall 8:1 e 0.5 v 3 gap 0.007 per frame 1	4.865595372e-1
+fall 8:1 e 0.5 v 5 gap 0.0001 per frame 1	5.149291668e-1
+fall 8:1 e 0.5 v 5 gap 0.001 per frame 1	5.137206800e-1
+fall 8:1 e 0.5 v 5 gap 0.003 per frame 1	5.110383293e-1
+fall 8:1 e 0.5 v 5 gap 0.007 per frame 1	5.056867153e-1
+fall 8:1 e 0.5 v 1 gap 0.0001 per frame 4	3.974125445e-1
+fall 8:1 e 0.5 v 1 gap 0.001 per frame 4	3.730754261e-1
+fall 8:1 e 0.5 v 1 gap 0.003 per frame 4	3.432207777e-1
+fall 8:1 e 0.5 v 1 gap 0.007 per frame 4	2.828057902e-1
+fall 8:1 e 0.5 v 3 gap 0.0001 per frame 4	4.324427257e-1
+fall 8:1 e 0.5 v 3 gap 0.001 per frame 4	4.247718010e-1
+fall 8:1 e 0.5 v 3 gap 0.003 per frame 4	4.077796344e-1
+fall 8:1 e 0.5 v 3 gap 0.007 per frame 4	3.781713904e-1
+fall 8:1 e 0.5 v 5 gap 0.0001 per frame 4	4.396376900e-1
+fall 8:1 e 0.5 v 5 gap 0.001 per frame 4	4.351053954e-1
+fall 8:1 e 0.5 v 5 gap 0.003 per frame 4	4.250451700e-1
+fall 8:1 e 0.5 v 5 gap 0.007 per frame 4	4.049722793e-1
+fall 8:1 e 0.5 v 1 gap 0.0001 per frame 8	4.196300466e-1
+fall 8:1 e 0.5 v 1 gap 0.001 per frame 8	3.758411332e-1
+fall 8:1 e 0.5 v 1 gap 0.003 per frame 8	3.091782934e-1
+fall 8:1 e 0.5 v 1 gap 0.007 per frame 8	3.244758548e-1
+fall 8:1 e 0.5 v 3 gap 0.0001 per frame 8	4.401944575e-1
+fall 8:1 e 0.5 v 3 gap 0.001 per frame 8	4.251603943e-1
+fall 8:1 e 0.5 v 3 gap 0.003 per frame 8	3.918571850e-1
+fall 8:1 e 0.5 v 3 gap 0.007 per frame 8	3.512555383e-1
+fall 8:1 e 0.5 v 5 gap 0.0001 per frame 8	4.443323311e-1
+fall 8:1 e 0.5 v 5 gap 0.001 per frame 8	4.353827638e-1
+fall 8:1 e 0.5 v 5 gap 0.003 per frame 8	4.155175288e-1
+fall 8:1 e 0.5 v 5 gap 0.007 per frame 8	3.822168752e-1
+fall 8:1 e 0.5 v 1 gap 0.0001 per frame 16	4.274404008e-1
+fall 8:1 e 0.5 v 1 gap 0.001 per frame 16	3.614392615e-1
+fall 8:1 e 0.5 v 1 gap 0.003 per frame 16	2.969502133e-1
+fall 8:1 e 0.5 v 1 gap 0.007 per frame 16	3.147202821e-1
+fall 8:1 e 0.5 v 3 gap 0.0001 per frame 16	4.428967450e-1
+fall 8:1 e 0.5 v 3 gap 0.001 per frame 16	4.131406221e-1
+fall 8:1 e 0.5 v 3 gap 0.003 per frame 16	3.689501322e-1
+fall 8:1 e 0.5 v 3 gap 0.007 per frame 16	3.434161824e-1
+fall 8:1 e 0.5 v 5 gap 0.0001 per frame 16	4.459699274e-1
+fall 8:1 e 0.5 v 5 gap 0.001 per frame 16	4.281823896e-1
+fall 8:1 e 0.5 v 5 gap 0.003 per frame 16	3.894096291e-1
+fall 8:1 e 0.5 v 5 gap 0.007 per frame 16	3.334756456e-1
+fall 1:1 e 0.8 v 1 gap 0.0001 per frame 1	4.062485492e-1
+fall 1:1 e 0.8 v 1 gap 0.001 per frame 1	3.991805607e-1
+fall 1:1 e 0.8 v 1 gap 0.003 per frame 1	3.839328960e-1
+fall 1:1 e 0.8 v 1 gap 0.007 per frame 1	3.551684724e-1
+fall 1:1 e 0.8 v 3 gap 0.0001 per frame 1	4.166056390e-1
+fall 1:1 e 0.8 v 3 gap 0.001 per frame 1	4.147266459e-1
+fall 1:1 e 0.8 v 3 gap 0.003 per frame 1	4.105649076e-1
+fall 1:1 e 0.8 v 3 gap 0.007 per frame 1	4.022979078e-1
+fall 1:1 e 0.8 v 5 gap 0.0001 per frame 1	7.999696038e-1
+fall 1:1 e 0.8 v 5 gap 0.001 per frame 1	7.996961952e-1
+fall 1:1 e 0.8 v 5 gap 0.003 per frame 1	7.990896337e-1
+fall 1:1 e 0.8 v 5 gap 0.007 per frame 1	7.978806847e-1
+fall 1:1 e 0.8 v 1 gap 0.0001 per frame 4	4.157681739e-1
+fall 1:1 e 0.8 v 1 gap 0.001 per frame 4	3.943038943e-1
+fall 1:1 e 0.8 v 1 gap 0.003 per frame 4	3.479539709e-1
+fall 1:1 e 0.8 v 1 gap 0.007 per frame 4	5.735734217e-1
+fall 1:1 e 0.8 v 3 gap 0.0001 per frame 4	4.202827087e-1
+fall 1:1 e 0.8 v 3 gap 0.001 per frame 4	4.136680002e-1
+fall 1:1 e 0.8 v 3 gap 0.003 per frame 4	3.990156592e-1
+fall 1:1 e 0.8 v 3 gap 0.007 per frame 4	3.699033389e-1
+fall 1:1 e 0.8 v 5 gap 0.0001 per frame 4	4.211721605e-1
+fall 1:1 e 0.8 v 5 gap 0.001 per frame 4	4.172768302e-1
+fall 1:1 e 0.8 v 5 gap 0.003 per frame 4	4.086304783e-1
+fall 1:1 e 0.8 v 5 gap 0.007 per frame 4	3.913787293e-1
+fall 1:1 e 0.8 v 1 gap 0.0001 per frame 8	4.157698716e-1
+fall 1:1 e 0.8 v 1 gap 0.001 per frame 8	3.755340172e-1
+fall 1:1 e 0.8 v 1 gap 0.003 per frame 8	6.065761658e-1
+fall 1:1 e 0.8 v 1 gap 0.007 per frame 8	3.130359632e-1
+fall 1:1 e 0.8 v 3 gap 0.0001 per frame 8	4.203081068e-1
+fall 1:1 e 0.8 v 3 gap 0.001 per frame 8	4.073981278e-1
+fall 1:1 e 0.8 v 3 gap 0.003 per frame 8	3.788002987e-1
+fall 1:1 e 0.8 v 3 gap 0.007 per frame 8	3.031039568e-1
+fall 1:1 e 0.8 v 5 gap 0.0001 per frame 8	4.211876209e-1
+fall 1:1 e 0.8 v 5 gap 0.001 per frame 8	4.135133356e-1
+fall 1:1 e 0.8 v 5 gap 0.003 per frame 8	3.964788450e-1
+fall 1:1 e 0.8 v 5 gap 0.007 per frame 8	3.624901313e-1
+fall 1:1 e 0.8 v 1 gap 0.0001 per frame 16	4.126256314e-1
+fall 1:1 e 0.8 v 1 gap 0.001 per frame 16	3.349559385e-1
+fall 1:1 e 0.8 v 1 gap 0.003 per frame 16	6.195024201e-1
+fall 1:1 e 0.8 v 1 gap 0.007 per frame 16	6.221740746e-1
+fall 1:1 e 0.8 v 3 gap 0.0001 per frame 16	4.192444547e-1
+fall 1:1 e 0.8 v 3 gap 0.001 per frame 16	3.937487054e-1
+fall 1:1 e 0.8 v 3 gap 0.003 per frame 16	3.372704333e-1
+fall 1:1 e 0.8 v 3 gap 0.007 per frame 16	6.329674484e-1
+fall 1:1 e 0.8 v 5 gap 0.0001 per frame 16	4.205365211e-1
+fall 1:1 e 0.8 v 5 gap 0.001 per frame 16	4.053055381e-1
+fall 1:1 e 0.8 v 5 gap 0.003 per frame 16	3.714974584e-1
+fall 1:1 e 0.8 v 5 gap 0.007 per frame 16	6.348181975e-1
+fall 2:1 e 0.8 v 1 gap 0.0001 per frame 1	3.109457788e-1
+fall 2:1 e 0.8 v 1 gap 0.001 per frame 1	2.983147062e-1
+fall 2:1 e 0.8 v 1 gap 0.003 per frame 1	2.709725054e-1
+fall 2:1 e 0.8 v 1 gap 0.007 per frame 1	2.190384260e-1
+fall 2:1 e 0.8 v 3 gap 0.0001 per frame 1	3.720918299e-1
+fall 2:1 e 0.8 v 3 gap 0.001 per frame 1	3.679288161e-1
+fall 2:1 e 0.8 v 3 gap 0.003 per frame 1	3.587064669e-1
+fall 2:1 e 0.8 v 3 gap 0.007 per frame 1	3.403796102e-1
+fall 2:1 e 0.8 v 5 gap 0.0001 per frame 1	7.999696038e-1
+fall 2:1 e 0.8 v 5 gap 0.001 per frame 1	7.996961952e-1
+fall 2:1 e 0.8 v 5 gap 0.003 per frame 1	7.990896337e-1
+fall 2:1 e 0.8 v 5 gap 0.007 per frame 1	7.978806847e-1
+fall 2:1 e 0.8 v 1 gap 0.0001 per frame 4	3.754481173e-1
+fall 2:1 e 0.8 v 1 gap 0.001 per frame 4	3.262849105e-1
+fall 2:1 e 0.8 v 1 gap 0.003 per frame 4	2.199773221e-1
+fall 2:1 e 0.8 v 1 gap 0.007 per frame 4	2.782553513e-2
+fall 2:1 e 0.8 v 3 gap 0.0001 per frame 4	3.966537298e-1
+fall 2:1 e 0.8 v 3 gap 0.001 per frame 4	3.803856933e-1
+fall 2:1 e 0.8 v 3 gap 0.003 per frame 4	3.443479708e-1
+fall 2:1 e 0.8 v 3 gap 0.007 per frame 4	2.727368554e-1
+fall 2:1 e 0.8 v 5 gap 0.0001 per frame 4	4.009952342e-1
+fall 2:1 e 0.8 v 5 gap 0.001 per frame 4	3.912658877e-1
+fall 2:1 e 0.8 v 5 gap 0.003 per frame 4	3.696696514e-1
+fall 2:1 e 0.8 v 5 gap 0.007 per frame 4	3.265782880e-1
+fall 2:1 e 0.8 v 1 gap 0.0001 per frame 8	3.830974004e-1
+fall 2:1 e 0.8 v 1 gap 0.001 per frame 8	2.859554686e-1
+fall 2:1 e 0.8 v 1 gap 0.003 per frame 8	4.089566380e-2
+fall 2:1 e 0.8 v 1 gap 0.007 per frame 8	8.574764634e-2
+fall 2:1 e 0.8 v 3 gap 0.0001 per frame 8	3.993810701e-1
+fall 2:1 e 0.8 v 3 gap 0.001 per frame 8	3.670082167e-1
+fall 2:1 e 0.8 v 3 gap 0.003 per frame 8	2.952945422e-1
+fall 2:1 e 0.8 v 3 gap 0.007 per frame 8	1.364467939e-1
+fall 2:1 e 0.8 v 5 gap 0.0001 per frame 8	4.026523020e-1
+fall 2:1 e 0.8 v 5 gap 0.001 per frame 8	3.832547680e-1
+fall 2:1 e 0.8 v 5 gap 0.003 per frame 8	3.401980728e-1
+fall 2:1 e 0.8 v 5 gap 0.007 per frame 8	2.542863589e-1
+fall 2:1 e 0.8 v 1 gap 0.0001 per frame 16	3.790533549e-1
+fall 2:1 e 0.8 v 1 gap 0.001 per frame 16	1.861551031e-1
+fall 2:1 e 0.8 v 1 gap 0.003 per frame 16	1.453971895e-1
+fall 2:1 e 0.8 v 1 gap 0.007 per frame 16	5.313237141e-2
+fall 2:1 e 0.8 v 3 gap 0.0001 per frame 16	3.980675657e-1
+fall 2:1 e 0.8 v 3 gap 0.001 per frame 16	3.334930039e-1
+fall 2:1 e 0.8 v 3 gap 0.003 per frame 16	1.904449500e-1
+fall 2:1 e 0.8 v 3 gap 0.007 per frame 16	9.646906591e-2
+fall 2:1 e 0.8 v 5 gap 0.0001 per frame 16	4.018634720e-1
+fall 2:1 e 0.8 v 5 gap 0.001 per frame 16	3.631311774e-1
+fall 2:1 e 0.8 v 5 gap 0.003 per frame 16	2.771571455e-1
+fall 2:1 e 0.8 v 5 gap 0.007 per frame 16	6.526303440e-2
+fall 4:1 e 0.8 v 1 gap 0.0001 per frame 1	1.982202263e-1
+fall 4:1 e 0.8 v 1 gap 0.001 per frame 1	1.872351143e-1
+fall 4:1 e 0.8 v 1 gap 0.003 per frame 1	1.716786856e-1
+fall 4:1 e 0.8 v 1 gap 0.007 per frame 1	1.492713609e-1
+fall 4:1 e 0.8 v 3 gap 0.0001 per frame 1	3.028841994e-1
+fall 4:1 e 0.8 v 3 gap 0.001 per frame 1	2.990826782e-1
+fall 4:1 e 0.8 v 3 gap 0.003 per frame 1	2.906610259e-1
+fall 4:1 e 0.8 v 3 gap 0.007 per frame 1	2.739248425e-1
+fall 4:1 e 0.8 v 5 gap 0.0001 per frame 1	7.999696038e-1
+fall 4:1 e 0.8 v 5 gap 0.001 per frame 1	7.996961952e-1
+fall 4:1 e 0.8 v 5 gap 0.003 per frame 1	7.990896337e-1
+fall 4:1 e 0.8 v 5 gap 0.007 per frame 1	7.978806847e-1
+fall 4:1 e 0.8 v 1 gap 0.0001 per frame 4	3.127625126e-1
+fall 4:1 e 0.8 v 1 gap 0.001 per frame 4	2.677061749e-1
+fall 4:1 e 0.8 v 1 gap 0.003 per frame 4	1.928075199e-1
+fall 4:1 e 0.8 v 1 gap 0.007 per frame 4	8.377652647e-2
+fall 4:1 e 0.8 v 3 gap 0.0001 per frame 4	3.463443483e-1
+fall 4:1 e 0.8 v 3 gap 0.001 per frame 4	3.313615035e-1
+fall 4:1 e 0.8 v 3 gap 0.003 per frame 4	2.981707345e-1
+fall 4:1 e 0.8 v 3 gap 0.007 per frame 4	2.346556844e-1
+fall 4:1 e 0.8 v 5 gap 0.0001 per frame 4	3.532489064e-1
+fall 4:1 e 0.8 v 5 gap 0.001 per frame 4	3.442827471e-1
+fall 4:1 e 0.8 v 5 gap 0.003 per frame 4	3.243805505e-1
+fall 4:1 e 0.8 v 5 gap 0.007 per frame 4	2.846693058e-1
+fall 4:1 e 0.8 v 1 gap 0.0001 per frame 8	3.302810714e-1
+fall 4:1 e 0.8 v 1 gap 0.001 per frame 8	2.415463831e-1
+fall 4:1 e 0.8 v 1 gap 0.003 per frame 8	1.114910927e-1
+fall 4:1 e 0.8 v 1 gap 0.007 per frame 8	1.335403532e-1
+fall 4:1 e 0.8 v 3 gap 0.0001 per frame 8	3.524953086e-1
+fall 4:1 e 0.8 v 3 gap 0.001 per frame 8	3.226569021e-1
+fall 4:1 e 0.8 v 3 gap 0.003 per frame 8	2.565575856e-1
+fall 4:1 e 0.8 v 3 gap 0.007 per frame 8	1.645496977e-1
+fall 4:1 e 0.8 v 5 gap 0.0001 per frame 8	3.569779608e-1
+fall 4:1 e 0.8 v 5 gap 0.001 per frame 8	3.390948732e-1
+fall 4:1 e 0.8 v 5 gap 0.003 per frame 8	2.993997874e-1
+fall 4:1 e 0.8 v 5 gap 0.007 per frame 8	2.266682442e-1
+fall 4:1 e 0.8 v 1 gap 0.0001 per frame 16	3.319520331e-1
+fall 4:1 e 0.8 v 1 gap 0.001 per frame 16	1.900907946e-1
+fall 4:1 e 0.8 v 1 gap 0.003 per frame 16	7.695793188e-2
+fall 4:1 e 0.8 v 1 gap 0.007 per frame 16	1.102327079e-1
+fall 4:1 e 0.8 v 3 gap 0.0001 per frame 16	3.531326104e-1
+fall 4:1 e 0.8 v 3 gap 0.001 per frame 16	2.935881022e-1
+fall 4:1 e 0.8 v 3 gap 0.003 per frame 16	1.956732155e-1
+fall 4:1 e 0.8 v 3 gap 0.007 per frame 16	1.440212805e-1
+fall 4:1 e 0.8 v 5 gap 0.0001 per frame 16	3.573704198e-1
+fall 4:1 e 0.8 v 5 gap 0.001 per frame 16	3.216516611e-1
+fall 4:1 e 0.8 v 5 gap 0.003 per frame 16	2.430126100e-1
+fall 4:1 e 0.8 v 5 gap 0.007 per frame 16	1.293934458e-1
+fall 8:1 e 0.8 v 1 gap 0.0001 per frame 1	2.497548422e-1
+fall 8:1 e 0.8 v 1 gap 0.001 per frame 1	2.453866118e-1
+fall 8:1 e 0.8 v 1 gap 0.003 per frame 1	2.361295437e-1
+fall 8:1 e 0.8 v 1 gap 0.007 per frame 1	2.231507865e-1
+fall 8:1 e 0.8 v 3 gap 0.0001 per frame 1	7.151961637e-1
+fall 8:1 e 0.8 v 3 gap 0.001 per frame 1	7.143988340e-1
+fall 8:1 e 0.8 v 3 gap 0.003 per frame 1	7.126345928e-1
+fall 8:1 e 0.8 v 3 gap 0.007 per frame 1	7.091371961e-1
+fall 8:1 e 0.8 v 5 gap 0.0001 per frame 1	7.999696038e-1
+fall 8:1 e 0.8 v 5 gap 0.001 per frame 1	7.996961952e-1
+fall 8:1 e 0.8 v 5 gap 0.003 per frame 1	7.990896337e-1
+fall 8:1 e 0.8 v 5 gap 0.007 per frame 1	7.978806847e-1
+fall 8:1 e 0.8 v 1 gap 0.0001 per frame 4	3.618591966e-1
+fall 8:1 e 0.8 v 1 gap 0.001 per frame 4	3.376770129e-1
+fall 8:1 e 0.8 v 1 gap 0.003 per frame 4	2.944058142e-1
+fall 8:1 e 0.8 v 1 gap 0.007 per frame 4	2.265020063e-1
+fall 8:1 e 0.8 v 3 gap 0.0001 per frame 4	3.963214596e-1
+fall 8:1 e 0.8 v 3 gap 0.001 per frame 4	3.886363431e-1
+fall 8:1 e 0.8 v 3 gap 0.003 per frame 4	3.716126150e-1
+fall 8:1 e 0.8 v 3 gap 0.007 per frame 4	3.377873841e-1
+fall 8:1 e 0.8 v 5 gap 0.0001 per frame 4	4.034027961e-1
+fall 8:1 e 0.8 v 5 gap 0.001 per frame 4	3.988535520e-1
+fall 8:1 e 0.8 v 5 gap 0.003 per frame 4	3.887556875e-1
+fall 8:1 e 0.8 v 5 gap 0.007 per frame 4	3.686076275e-1
+fall 8:1 e 0.8 v 1 gap 0.0001 per frame 8	3.836555895e-1
+fall 8:1 e 0.8 v 1 gap 0.001 per frame 8	3.372260262e-1
+fall 8:1 e 0.8 v 1 gap 0.003 per frame 8	2.538949717e-1
+fall 8:1 e 0.8 v 1 gap 0.007 per frame 8	2.744247238e-1
+fall 8:1 e 0.8 v 3 gap 0.0001 per frame 8	4.039290508e-1
+fall 8:1 e 0.8 v 3 gap 0.001 per frame 8	3.888314895e-1
+fall 8:1 e 0.8 v 3 gap 0.003 per frame 8	3.553874908e-1
+fall 8:1 e 0.8 v 3 gap 0.007 per frame 8	3.004254184e-1
+fall 8:1 e 0.8 v 5 gap 0.0001 per frame 8	4.080115085e-1
+fall 8:1 e 0.8 v 5 gap 0.001 per frame 8	3.990152417e-1
+fall 8:1 e 0.8 v 5 gap 0.003 per frame 8	3.790463315e-1
+fall 8:1 e 0.8 v 5 gap 0.007 per frame 8	3.392024492e-1
+fall 8:1 e 0.8 v 1 gap 0.0001 per frame 16	3.912356616e-1
+fall 8:1 e 0.8 v 1 gap 0.001 per frame 16	3.109497638e-1
+fall 8:1 e 0.8 v 1 gap 0.003 per frame 16	2.377513249e-1
+fall 8:1 e 0.8 v 1 gap 0.007 per frame 16	2.591609195e-1
+fall 8:1 e 0.8 v 3 gap 0.0001 per frame 16	4.065614002e-1
+fall 8:1 e 0.8 v 3 gap 0.001 per frame 16	3.766431118e-1
+fall 8:1 e 0.8 v 3 gap 0.003 per frame 16	3.181018999e-1
+fall 8:1 e 0.8 v 3 gap 0.007 per frame 16	2.923350568e-1
+fall 8:1 e 0.8 v 5 gap 0.0001 per frame 16	4.096126136e-1
+fall 8:1 e 0.8 v 5 gap 0.001 per frame 16	3.917184618e-1
+fall 8:1 e 0.8 v 5 gap 0.003 per frame 16	3.520002611e-1
+fall 8:1 e 0.8 v 5 gap 0.007 per frame 16	2.822404473e-1
+fall 1:1 e 1 v 1 gap 0.0001 per frame 1	5.441533932e-1
+fall 1:1 e 1 v 1 gap 0.001 per frame 1	5.372038289e-1
+fall 1:1 e 1 v 1 gap 0.003 per frame 1	5.222441965e-1
+fall 1:1 e 1 v 1 gap 0.007 per frame 1	4.941464072e-1
+fall 1:1 e 1 v 3 gap 0.0001 per frame 1	5.558634134e-1
+fall 1:1 e 1 v 3 gap 0.001 per frame 1	5.542813822e-1
+fall 1:1 e 1 v 3 gap 0.003 per frame 1	5.507780429e-1
+fall 1:1 e 1 v 3 gap 0.007 per frame 1	5.438216277e-1
+fall 1:1 e 1 v 5 gap 0.0001 per frame 1	9.999620047e-1
+fall 1:1 e 1 v 5 gap 0.001 per frame 1	9.996202440e-1
+fall 1:1 e 1 v 5 gap 0.003 per frame 1	9.988620421e-1
+fall 1:1 e 1 v 5 gap 0.007 per frame 1	9.973508558e-1
+fall 1:1 e 1 v 1 gap 0.0001 per frame 4	5.556238320e-1
+fall 1:1 e 1 v 1 gap 0.001 per frame 4	5.381302663e-1
+fall 1:1 e 1 v 1 gap 0.003 per frame 4	5.004090535e-1
+fall 1:1 e 1 v 1 gap 0.007 per frame 4	9.215243574e-1
+fall 1:1 e 1 v 3 gap 0.0001 per frame 4	5.602633452e-1
+fall 1:1 e 1 v 3 gap 0.001 per frame 4	5.552872759e-1
+fall 1:1 e 1 v 3 gap 0.003 per frame 4	5.442655329e-1
+fall 1:1 e 1 v 3 gap 0.007 per frame 4	5.223701124e-1
+fall 1:1 e 1 v 5 gap 0.0001 per frame 4	5.611641110e-1
+fall 1:1 e 1 v 5 gap 0.001 per frame 4	5.582905914e-1
+fall 1:1 e 1 v 5 gap 0.003 per frame 4	5.519124337e-1
+fall 1:1 e 1 v 5 gap 0.007 per frame 4	5.391867855e-1
+fall 1:1 e 1 v 1 gap 0.0001 per frame 8	5.565101880e-1
+fall 1:1 e 1 v 1 gap 0.001 per frame 8	5.255577691e-1
+fall 1:1 e 1 v 1 gap 0.003 per frame 8	9.626203208e-1
+fall 1:1 e 1 v 1 gap 0.007 per frame 8	9.670574813e-1
+fall 1:1 e 1 v 3 gap 0.0001 per frame 8	5.605887204e-1
+fall 1:1 e 1 v 3 gap 0.001 per frame 8	5.511139807e-1
+fall 1:1 e 1 v 3 gap 0.003 per frame 8	5.301266549e-1
+fall 1:1 e 1 v 3 gap 0.007 per frame 8	9.891490400e-1
+fall 1:1 e 1 v 5 gap 0.0001 per frame 8	5.613601047e-1
+fall 1:1 e 1 v 5 gap 0.001 per frame 8	5.557868647e-1
+fall 1:1 e 1 v 5 gap 0.003 per frame 8	5.434161446e-1
+fall 1:1 e 1 v 5 gap 0.007 per frame 8	5.187334629e-1
+fall 1:1 e 1 v 1 gap 0.0001 per frame 16	5.547115668e-1
+fall 1:1 e 1 v 1 gap 0.001 per frame 16	4.969934546e-1
+fall 1:1 e 1 v 1 gap 0.003 per frame 16	9.770022963e-1
+fall 1:1 e 1 v 1 gap 0.007 per frame 16	9.809812943e-1
+fall 1:1 e 1 v 3 gap 0.0001 per frame 16	5.599754827e-1
+fall 1:1 e 1 v 3 gap 0.001 per frame 16	5.415094921e-1
+fall 1:1 e 1 v 3 gap 0.003 per frame 16	5.006044391e-1
+fall 1:1 e 1 v 3 gap 0.007 per frame 16	9.941662279e-1
+fall 1:1 e 1 v 5 gap 0.0001 per frame 16	5.609794196e-1
+fall 1:1 e 1 v 5 gap 0.001 per frame 16	5.500080736e-1
+fall 1:1 e 1 v 5 gap 0.003 per frame 16	5.256551875e-1
+fall 1:1 e 1 v 5 gap 0.007 per frame 16	9.962530231e-1
+fall 2:1 e 1 v 1 gap 0.0001 per frame 1	4.002469889e-1
+fall 2:1 e 1 v 1 gap 0.001 per frame 1	3.892961313e-1
+fall 2:1 e 1 v 1 gap 0.003 per frame 1	3.656204515e-1
+fall 2:1 e 1 v 1 gap 0.007 per frame 1	3.207615237e-1
+fall 2:1 e 1 v 3 gap 0.0001 per frame 1	4.494127033e-1
+fall 2:1 e 1 v 3 gap 0.001 per frame 1	4.453462909e-1
+fall 2:1 e 1 v 3 gap 0.003 per frame 1	4.363382221e-1
+fall 2:1 e 1 v 3 gap 0.007 per frame 1	4.184383286e-1
+fall 2:1 e 1 v 5 gap 0.0001 per frame 1	9.999620047e-1
+fall 2:1 e 1 v 5 gap 0.001 per frame 1	9.996202440e-1
+fall 2:1 e 1 v 5 gap 0.003 per frame 1	9.988620421e-1
+fall 2:1 e 1 v 5 gap 0.007 per frame 1	9.973508558e-1
+fall 2:1 e 1 v 1 gap 0.0001 per frame 4	4.530856093e-1
+fall 2:1 e 1 v 1 gap 0.001 per frame 4	4.065572460e-1
+fall 2:1 e 1 v 1 gap 0.003 per frame 4	3.217002192e-1
+fall 2:1 e 1 v 1 gap 0.007 per frame 4	2.148095957e-1
+fall 2:1 e 1 v 3 gap 0.0001 per frame 4	4.745633394e-1
+fall 2:1 e 1 v 3 gap 0.001 per frame 4	4.589208276e-1
+fall 2:1 e 1 v 3 gap 0.003 per frame 4	4.242691113e-1
+fall 2:1 e 1 v 3 gap 0.007 per frame 4	3.644371266e-1
+fall 2:1 e 1 v 5 gap 0.0001 per frame 4	4.789530043e-1
+fall 2:1 e 1 v 5 gap 0.001 per frame 4	4.696194092e-1
+fall 2:1 e 1 v 5 gap 0.003 per frame 4	4.489016639e-1
+fall 2:1 e 1 v 5 gap 0.007 per frame 4	4.075633414e-1
+fall 2:1 e 1 v 1 gap 0.0001 per frame 8	4.612394780e-1
+fall 2:1 e 1 v 1 gap 0.001 per frame 8	3.745882739e-1
+fall 2:1 e 1 v 1 gap 0.003 per frame 8	1.980476382e-1
+fall 2:1 e 1 v 1 gap 0.007 per frame 8	2.317208496e-1
+fall 2:1 e 1 v 3 gap 0.0001 per frame 8	4.774655480e-1
+fall 2:1 e 1 v 3 gap 0.001 per frame 8	4.464278226e-1
+fall 2:1 e 1 v 3 gap 0.003 per frame 8	3.822177583e-1
+fall 2:1 e 1 v 3 gap 0.007 per frame 8	2.660321121e-1
+fall 2:1 e 1 v 5 gap 0.0001 per frame 8	4.807169313e-1
+fall 2:1 e 1 v 5 gap 0.001 per frame 8	4.621414910e-1
+fall 2:1 e 1 v 5 gap 0.003 per frame 8	4.209096389e-1
+fall 2:1 e 1 v 5 gap 0.007 per frame 8	3.505248682e-1
+fall 2:1 e 1 v 1 gap 0.0001 per frame 16	4.578196612e-1
+fall 2:1 e 1 v 1 gap 0.001 per frame 16	2.970817145e-1
+fall 2:1 e 1 v 1 gap 0.003 per frame 16	7.858275077e-1
+fall 2:1 e 1 v 1 gap 0.007 per frame 16	2.449856203e-1
+fall 2:1 e 1 v 3 gap 0.0001 per frame 16	4.763711890e-1
+fall 2:1 e 1 v 3 gap 0.001 per frame 16	4.145520019e-1
+fall 2:1 e 1 v 3 gap 0.003 per frame 16	3.010941414e-1
+fall 2:1 e 1 v 3 gap 0.007 per frame 16	2.428807638e-1
+fall 2:1 e 1 v 5 gap 0.0001 per frame 16	4.800655473e-1
+fall 2:1 e 1 v 5 gap 0.001 per frame 16	4.430082793e-1
+fall 2:1 e 1 v 5 gap 0.003 per frame 16	3.682947614e-1
+fall 2:1 e 1 v 5 gap 0.007 per frame 16	2.537869692e-1
+fall 4:1 e 1 v 1 gap 0.0001 per frame 1	2.016898353e-1
+fall 4:1 e 1 v 1 gap 0.001 per frame 1	1.907164577e-1
+fall 4:1 e 1 v 1 gap 0.003 per frame 1	1.669472328e-1
+fall 4:1 e 1 v 1 gap 0.007 per frame 1	1.217415982e-1
+fall 4:1 e 1 v 3 gap 0.0001 per frame 1	3.130903007e-1
+fall 4:1 e 1 v 3 gap 0.001 per frame 1	3.083817906e-1
+fall 4:1 e 1 v 3 gap 0.003 per frame 1	2.979506506e-1
+fall 4:1 e 1 v 3 gap 0.007 per frame 1	2.772202287e-1
+fall 4:1 e 1 v 5 gap 0.0001 per frame 1	9.999620047e-1
+fall 4:1 e 1 v 5 gap 0.001 per frame 1	9.996202440e-1
+fall 4:1 e 1 v 5 gap 0.003 per frame 1	9.988620421e-1
+fall 4:1 e 1 v 5 gap 0.007 per frame 1	9.973508558e-1
+fall 4:1 e 1 v 1 gap 0.0001 per frame 4	3.237448635e-1
+fall 4:1 e 1 v 1 gap 0.001 per frame 4	2.707555118e-1
+fall 4:1 e 1 v 1 gap 0.003 per frame 4	1.736332235e-1
+fall 4:1 e 1 v 1 gap 0.007 per frame 4	3.811044253e-2
+fall 4:1 e 1 v 3 gap 0.0001 per frame 4	3.620911613e-1
+fall 4:1 e 1 v 3 gap 0.001 per frame 4	3.433586330e-1
+fall 4:1 e 1 v 3 gap 0.003 per frame 4	3.018611329e-1
+fall 4:1 e 1 v 3 gap 0.007 per frame 4	2.353863786e-1
+fall 4:1 e 1 v 5 gap 0.0001 per frame 4	3.699787742e-1
+fall 4:1 e 1 v 5 gap 0.001 per frame 4	3.587524200e-1
+fall 4:1 e 1 v 5 gap 0.003 per frame 4	3.338332336e-1
+fall 4:1 e 1 v 5 gap 0.007 per frame 4	2.876446169e-1
+fall 4:1 e 1 v 1 gap 0.0001 per frame 8	3.429381155e-1
+fall 4:1 e 1 v 1 gap 0.001 per frame 8	2.440328029e-1
+fall 4:1 e 1 v 1 gap 0.003 per frame 8	6.549809692e-2
+fall 4:1 e 1 v 1 gap 0.007 per frame 8	9.705848302e-2
+fall 4:1 e 1 v 3 gap 0.0001 per frame 8	3.688334904e-1
+fall 4:1 e 1 v 3 gap 0.001 per frame 8	3.314609592e-1
+fall 4:1 e 1 v 3 gap 0.003 per frame 8	2.596453265e-1
+fall 4:1 e 1 v 3 gap 0.007 per frame 8	1.303919125e-1
+fall 4:1 e 1 v 5 gap 0.0001 per frame 8	3.740633470e-1
+fall 4:1 e 1 v 5 gap 0.001 per frame 8	3.516479465e-1
+fall 4:1 e 1 v 5 gap 0.003 per frame 8	3.023230267e-1
+fall 4:1 e 1 v 5 gap 0.007 per frame 8	2.234267554e-1
+fall 4:1 e 1 v 1 gap 0.0001 per frame 16	3.435645648e-1
+fall 4:1 e 1 v 1 gap 0.001 per frame 16	1.601547055e-1
+fall 4:1 e 1 v 1 gap 0.003 per frame 16	2.731780964e-2
+fall 4:1 e 1 v 1 gap 0.007 per frame 16	6.343427359e-2
+fall 4:1 e 1 v 3 gap 0.0001 per frame 16	3.691038316e-1
+fall 4:1 e 1 v 3 gap 0.001 per frame 16	2.965518493e-1
+fall 4:1 e 1 v 3 gap 0.003 per frame 16	1.660579193e-1
+fall 4:1 e 1 v 3 gap 0.007 per frame 16	1.095912790e-1
+fall 4:1 e 1 v 5 gap 0.0001 per frame 16	3.742196431e-1
+fall 4:1 e 1 v 5 gap 0.001 per frame 16	3.294296154e-1
+fall 4:1 e 1 v 5 gap 0.003 per frame 16	2.455321825e-1
+fall 4:1 e 1 v 5 gap 0.007 per frame 16	8.754201248e-2
+fall 8:1 e 1 v 1 gap 0.0001 per frame 1	2.156503157e-1
+fall 8:1 e 1 v 1 gap 0.001 per frame 1	2.114317783e-1
+fall 8:1 e 1 v 1 gap 0.003 per frame 1	2.023251575e-1
+fall 8:1 e 1 v 1 gap 0.007 per frame 1	1.855177787e-1
+fall 8:1 e 1 v 3 gap 0.0001 per frame 1	8.627874259e-1
+fall 8:1 e 1 v 3 gap 0.001 per frame 1	8.621524215e-1
+fall 8:1 e 1 v 3 gap 0.003 per frame 1	8.607483063e-1
+fall 8:1 e 1 v 3 gap 0.007 per frame 1	8.579687103e-1
+fall 8:1 e 1 v 5 gap 0.0001 per frame 1	9.999620047e-1
+fall 8:1 e 1 v 5 gap 0.001 per frame 1	9.996202440e-1
+fall 8:1 e 1 v 5 gap 0.003 per frame 1	9.988620421e-1
+fall 8:1 e 1 v 5 gap 0.007 per frame 1	9.973508558e-1
+fall 8:1 e 1 v 1 gap 0.0001 per frame 4	3.350967794e-1
+fall 8:1 e 1 v 1 gap 0.001 per frame 4	3.110370629e-1
+fall 8:1 e 1 v 1 gap 0.003 per frame 4	2.596849466e-1
+fall 8:1 e 1 v 1 gap 0.007 per frame 4	1.875539571e-1
+fall 8:1 e 1 v 3 gap 0.0001 per frame 4	3.713304282e-1
+fall 8:1 e 1 v 3 gap 0.001 per frame 4	3.615190219e-1
+fall 8:1 e 1 v 3 gap 0.003 per frame 4	3.443707362e-1
+fall 8:1 e 1 v 3 gap 0.007 per frame 4	3.105068957e-1
+fall 8:1 e 1 v 5 gap 0.0001 per frame 4	3.808554475e-1
+fall 8:1 e 1 v 5 gap 0.001 per frame 4	3.737891986e-1
+fall 8:1 e 1 v 5 gap 0.003 per frame 4	3.614425552e-1
+fall 8:1 e 1 v 5 gap 0.007 per frame 4	3.412148375e-1
+fall 8:1 e 1 v 1 gap 0.0001 per frame 8	3.565589644e-1
+fall 8:1 e 1 v 1 gap 0.001 per frame 8	3.101540483e-1
+fall 8:1 e 1 v 1 gap 0.003 per frame 8	2.178196648e-1
+fall 8:1 e 1 v 1 gap 0.007 per frame 8	2.382835882e-1
+fall 8:1 e 1 v 3 gap 0.0001 per frame 8	3.812849096e-1
+fall 8:1 e 1 v 3 gap 0.001 per frame 8	3.614675463e-1
+fall 8:1 e 1 v 3 gap 0.003 per frame 8	3.279181667e-1
+fall 8:1 e 1 v 3 gap 0.007 per frame 8	2.636830683e-1
+fall 8:1 e 1 v 5 gap 0.0001 per frame 8	3.868816163e-1
+fall 8:1 e 1 v 5 gap 0.001 per frame 8	3.728227614e-1
+fall 8:1 e 1 v 5 gap 0.003 per frame 8	3.515679965e-1
+fall 8:1 e 1 v 5 gap 0.007 per frame 8	3.115792017e-1
+fall 8:1 e 1 v 1 gap 0.0001 per frame 16	3.641784981e-1
+fall 8:1 e 1 v 1 gap 0.001 per frame 16	2.745627711e-1
+fall 8:1 e 1 v 1 gap 0.003 per frame 16	1.959332155e-1
+fall 8:1 e 1 v 1 gap 0.007 per frame 16	2.225126077e-1
+fall 8:1 e 1 v 3 gap 0.0001 per frame 16	3.843584852e-1
+fall 8:1 e 1 v 3 gap 0.001 per frame 16	3.491440478e-1
+fall 8:1 e 1 v 3 gap 0.003 per frame 16	2.826160919e-1
+fall 8:1 e 1 v 3 gap 0.007 per frame 16	2.554005389e-1
+fall 8:1 e 1 v 5 gap 0.0001 per frame 16	3.887321163e-1
+fall 8:1 e 1 v 5 gap 0.001 per frame 16	3.643466793e-1
+fall 8:1 e 1 v 5 gap 0.003 per frame 16	3.243552830e-1
+fall 8:1 e 1 v 5 gap 0.007 per frame 16	2.451912974e-1
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 1	0.000000000e0	4.891698569e-11	-4.921746506e-1
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 64	1.400000000e0	1.400000000e0	1.400000000e0
+hit upper 3 g 0 gap 0 e 1 substeps 4 iterations 1	-4.923942650e-1	0.000000000e0	-4.923942650e-1
+hit upper 3 g 0 gap 0 e 1 substeps 4 iterations 64	1.400000078e0	1.400000078e0	1.400000078e0
+hit upper 3 g 0 gap 0 e 1 substeps 8 iterations 1	-4.930952081e-1	0.000000000e0	-4.930952081e-1
+hit upper 3 g 0 gap 0 e 1 substeps 8 iterations 64	1.400001235e0	1.400001235e0	1.400001235e0
+hit upper 3 g 0 gap 0 e 0.8 substeps 1 iterations 1	-1.440000000e-1	7.733310131e-2	-6.707343019e-1
+hit upper 3 g 0 gap 0 e 0.8 substeps 1 iterations 64	2.441600004e-1	3.881600000e-1	2.441600004e-1
+hit upper 3 g 0 gap 0 e 0.8 substeps 4 iterations 1	-6.708105635e-1	0.000000000e0	-6.708105635e-1
+hit upper 3 g 0 gap 0 e 0.8 substeps 4 iterations 64	2.441600944e-1	2.441600944e-1	2.441600944e-1
+hit upper 3 g 0 gap 0 e 0.8 substeps 8 iterations 1	-6.710542655e-1	0.000000000e0	-6.710542655e-1
+hit upper 3 g 0 gap 0 e 0.8 substeps 8 iterations 64	2.441614952e-1	2.441614952e-1	2.441614952e-1
+hit upper 3 g 0 gap 0 e 0.5 substeps 1 iterations 1	-3.000000000e-1	1.478363806e-1	-7.981677996e-1
+hit upper 3 g 0 gap 0 e 0.5 substeps 1 iterations 64	-3.000000000e-1	0.000000000e0	-5.051011761e-1
+hit upper 3 g 0 gap 0 e 0.5 substeps 4 iterations 1	-7.982847384e-1	0.000000000e0	-7.982847384e-1
+hit upper 3 g 0 gap 0 e 0.5 substeps 4 iterations 64	-5.066150957e-1	0.000000000e0	-5.066150957e-1
+hit upper 3 g 0 gap 0 e 0.5 substeps 8 iterations 1	-7.986582476e-1	0.000000000e0	-7.986582476e-1
+hit upper 3 g 0 gap 0 e 0.5 substeps 8 iterations 64	-5.114130958e-1	0.000000000e0	-5.114130958e-1
+hit upper 3 g 0 gap 0 e 0.2 substeps 1 iterations 1	-3.840000000e-1	1.279340682e-1	-8.247284644e-1
+hit upper 3 g 0 gap 0 e 0.2 substeps 1 iterations 64	-3.840000000e-1	0.000000000e0	-6.262821517e-1
+hit upper 3 g 0 gap 0 e 0.2 substeps 4 iterations 1	-8.247231897e-1	0.000000000e0	-8.247231897e-1
+hit upper 3 g 0 gap 0 e 0.2 substeps 4 iterations 64	-6.278704510e-1	0.000000000e0	-6.278704510e-1
+hit upper 3 g 0 gap 0 e 0.2 substeps 8 iterations 1	-8.247073802e-1	0.000000000e0	-8.247073802e-1
+hit upper 3 g 0 gap 0 e 0.2 substeps 8 iterations 64	-6.329032921e-1	0.000000000e0	-6.329032921e-1
+hit upper 3 g 9.81 gap 0 e 1 substeps 1 iterations 1	-4.056910064e-1	-3.094010154e-4	-5.387214506e-1
+hit upper 3 g 9.81 gap 0 e 1 substeps 1 iterations 64	-2.559620786e-6	-2.559620786e-6	-1.095472016e-2
+hit upper 3 g 9.81 gap 0 e 1 substeps 4 iterations 1	-5.126130608e-1	-7.735026042e-5	-5.171767261e-1
+hit upper 3 g 9.81 gap 0 e 1 substeps 4 iterations 64	-4.237186268e-5	-4.237186268e-5	-2.780571082e-3
+hit upper 3 g 9.81 gap 0 e 1 substeps 8 iterations 1	-5.120588114e-1	-3.867513021e-5	-5.143406441e-1
+hit upper 3 g 9.81 gap 0 e 1 substeps 8 iterations 64	-3.533498281e-5	-2.320507812e-5	-1.404434592e-3
+hit upper 3 g 9.81 gap 0 e 0.8 substeps 1 iterations 1	-5.496910064e-1	7.229001333e-3	-9.955154342e-1
+hit upper 3 g 9.81 gap 0 e 0.8 substeps 1 iterations 64	-3.600025596e-1	-1.850034864e-4	-3.709547202e-1
+hit upper 3 g 9.81 gap 0 e 0.8 substeps 4 iterations 1	-7.396944428e-1	-7.735026042e-5	-9.995932397e-1
+hit upper 3 g 9.81 gap 0 e 0.8 substeps 4 iterations 64	-3.600423719e-1	-4.641015625e-5	-3.627805711e-1
+hit upper 3 g 9.81 gap 0 e 0.8 substeps 8 iterations 1	-7.382425744e-1	-3.867513021e-5	-9.818821538e-1
+hit upper 3 g 9.81 gap 0 e 0.8 substeps 8 iterations 64	-3.600353350e-1	-2.320507812e-5	-3.614044346e-1
+hit upper 3 g 9.81 gap 0 e 0.5 substeps 1 iterations 1	-7.056910064e-1	9.663817813e-2	-1.000937996e0
+hit upper 3 g 9.81 gap 0 e 0.5 substeps 1 iterations 64	-7.500025596e-1	-1.850034864e-4	-7.609547202e-1
+hit upper 3 g 9.81 gap 0 e 0.5 substeps 4 iterations 1	-8.386246450e-1	2.539663982e-4	-1.000058061e0
+hit upper 3 g 9.81 gap 0 e 0.5 substeps 4 iterations 64	-7.500423719e-1	-4.641015625e-5	-7.527805711e-1
+hit upper 3 g 9.81 gap 0 e 0.5 substeps 8 iterations 1	-8.376354316e-1	1.932864509e-8	-1.000014552e0
+hit upper 3 g 9.81 gap 0 e 0.5 substeps 8 iterations 64	-7.500353350e-1	-2.320507812e-5	-7.514044346e-1
+hit upper 3 g 9.81 gap 0 e 0.2 substeps 1 iterations 1	-7.896910064e-1	1.110248042e-1	-1.000927814e0
+hit upper 3 g 9.81 gap 0 e 0.2 substeps 1 iterations 64	-9.600025596e-1	0.000000000e0	-1.000000048e0
+hit upper 3 g 9.81 gap 0 e 0.2 substeps 4 iterations 1	-8.851167731e-1	8.133139774e-4	-1.000058061e0
+hit upper 3 g 9.81 gap 0 e 0.2 substeps 4 iterations 64	-9.600423719e-1	0.000000000e0	-1.000000048e0
+hit upper 3 g 9.81 gap 0 e 0.2 substeps 8 iterations 1	-8.845927521e-1	3.724138693e-11	-1.000014552e0
+hit upper 3 g 9.81 gap 0 e 0.2 substeps 8 iterations 64	-9.600353350e-1	0.000000000e0	-1.000000048e0
+hit upper 3 g 9.81 gap 0.01 e 1 substeps 1 iterations 1	-3.094010417e-4	-9.574191968e-5	-1.037363994e0
+hit upper 3 g 9.81 gap 0.01 e 1 substeps 1 iterations 64	1.473903079e0	1.474212480e0	1.455957819e0
+hit upper 3 g 9.81 gap 0.01 e 1 substeps 4 iterations 1	-7.735026042e-5	-7.735026042e-5	-4.641015625e-3
+hit upper 3 g 9.81 gap 0.01 e 1 substeps 4 iterations 64	-7.735026042e-5	-7.735026042e-5	-4.641015625e-3
+hit upper 3 g 9.81 gap 0.01 e 1 substeps 8 iterations 1	-3.867513021e-5	-3.867513021e-5	-2.320507812e-3
+hit upper 3 g 9.81 gap 0.01 e 1 substeps 8 iterations 64	-3.867513021e-5	-3.867513021e-5	-2.320507812e-3
+hit upper 3 g 9.81 gap 0.01 e 0.8 substeps 1 iterations 1	-1.443094010e-1	3.490265918e-5	-1.037261576e0
+hit upper 3 g 9.81 gap 0.01 e 0.8 substeps 1 iterations 64	2.714014663e-1	4.157108673e-1	2.534562059e-1
+hit upper 3 g 9.81 gap 0.01 e 0.8 substeps 4 iterations 1	-6.239027409e-1	-7.735026042e-5	-6.897268940e-1
+hit upper 3 g 9.81 gap 0.01 e 0.8 substeps 4 iterations 64	-6.239027409e-1	-7.735026042e-5	-6.897268940e-1
+hit upper 3 g 9.81 gap 0.01 e 0.8 substeps 8 iterations 1	-4.292971366e-1	-3.867513021e-5	-6.889351604e-1
+hit upper 3 g 9.81 gap 0.01 e 0.8 substeps 8 iterations 64	-4.292971366e-1	-3.867513021e-5	-6.889351604e-1
+hit upper 3 g 9.81 gap 0.01 e 0.5 substeps 1 iterations 1	-3.003094010e-1	5.330078827e-3	-1.037261585e0
+hit upper 3 g 9.81 gap 0.01 e 0.5 substeps 1 iterations 64	-3.003094010e-1	-3.094010140e-4	-6.960330728e-1
+hit upper 3 g 9.81 gap 0.01 e 0.5 substeps 4 iterations 1	-9.389642659e-1	1.079453009e-6	-1.036391395e0
+hit upper 3 g 9.81 gap 0.01 e 0.5 substeps 4 iterations 64	-9.389642659e-1	0.000000000e0	-1.036333382e0
+hit upper 3 g 9.81 gap 0.01 e 0.5 substeps 8 iterations 1	-7.158394282e-1	2.627481771e-11	-1.036347885e0
+hit upper 3 g 9.81 gap 0.01 e 0.5 substeps 8 iterations 64	-7.158394282e-1	0.000000000e0	-1.036333382e0
+hit upper 3 g 9.81 gap 0.01 e 0.2 substeps 1 iterations 1	-3.843094010e-1	1.724864716e-2	-1.037261585e0
+hit upper 3 g 9.81 gap 0.01 e 0.2 substeps 1 iterations 64	-3.843094010e-1	0.000000000e0	-1.036333382e0
+hit upper 3 g 9.81 gap 0.01 e 0.2 substeps 4 iterations 1	-7.697855345e-1	1.713478967e-5	-1.036391395e0
+hit upper 3 g 9.81 gap 0.01 e 0.2 substeps 4 iterations 64	-8.080267964e-1	0.000000000e0	-1.036333382e0
+hit upper 3 g 9.81 gap 0.01 e 0.2 substeps 8 iterations 1	-7.284902851e-1	7.927251659e-6	-1.036347885e0
+hit upper 3 g 9.81 gap 0.01 e 0.2 substeps 8 iterations 64	-7.284902851e-1	0.000000000e0	-1.036333382e0
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 1	0.000000000e0	0.000000000e0	-7.407407400e-2
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 64	3.333196805e-1	3.333196805e-1	3.333196805e-1
+hit upper 1 g 0 gap 0 e 1 substeps 4 iterations 1	-7.407405620e-2	0.000000000e0	-7.407405620e-2
+hit upper 1 g 0 gap 0 e 1 substeps 4 iterations 64	3.331150141e-1	3.331150141e-1	3.331150141e-1
+hit upper 1 g 0 gap 0 e 1 substeps 8 iterations 1	-7.407378887e-2	0.000000000e0	-7.407378887e-2
+hit upper 1 g 0 gap 0 e 1 substeps 8 iterations 64	3.324616631e-1	3.324616631e-1	3.324616631e-1
+hit upper 1 g 0 gap 0 e 0.8 substeps 1 iterations 1	-2.400000000e-1	6.988977298e-13	-4.800975805e-1
+hit upper 1 g 0 gap 0 e 0.8 substeps 1 iterations 64	-2.400000000e-1	1.572667922e-12	-3.088000000e-1
+hit upper 1 g 0 gap 0 e 0.8 substeps 4 iterations 1	-4.801785213e-1	0.000000000e0	-4.801785213e-1
+hit upper 1 g 0 gap 0 e 0.8 substeps 4 iterations 64	-3.087999996e-1	0.000000000e0	-3.087999996e-1
+hit upper 1 g 0 gap 0 e 0.8 substeps 8 iterations 1	-4.804368949e-1	0.000000000e0	-4.804368949e-1
+hit upper 1 g 0 gap 0 e 0.8 substeps 8 iterations 64	-3.087999936e-1	0.000000000e0	-3.087999936e-1
+hit upper 1 g 0 gap 0 e 0.5 substeps 1 iterations 1	-5.000000000e-1	4.368752274e-12	-8.261345632e-1
+hit upper 1 g 0 gap 0 e 0.5 substeps 1 iterations 64	-5.000000000e-1	0.000000000e0	-7.638982749e-1
+hit upper 1 g 0 gap 0 e 0.5 substeps 4 iterations 1	-8.261776757e-1	0.000000000e0	-8.261776757e-1
+hit upper 1 g 0 gap 0 e 0.5 substeps 4 iterations 64	-7.640389159e-1	0.000000000e0	-7.640389159e-1
+hit upper 1 g 0 gap 0 e 0.5 substeps 8 iterations 1	-8.263153010e-1	0.000000000e0	-8.263153010e-1
+hit upper 1 g 0 gap 0 e 0.5 substeps 8 iterations 64	-7.644870880e-1	0.000000000e0	-7.644870880e-1
+hit upper 1 g 0 gap 0 e 0.2 substeps 1 iterations 1	-6.400000000e-1	5.008338084e-2	-9.129207873e-1
+hit upper 1 g 0 gap 0 e 0.2 substeps 1 iterations 64	-6.400000000e-1	0.000000000e0	-8.760998108e-1
+hit upper 1 g 0 gap 0 e 0.2 substeps 4 iterations 1	-9.129054580e-1	0.000000000e0	-9.129054580e-1
+hit upper 1 g 0 gap 0 e 0.2 substeps 4 iterations 64	-8.762634649e-1	0.000000000e0	-8.762634649e-1
+hit upper 1 g 0 gap 0 e 0.2 substeps 8 iterations 1	-9.128566779e-1	0.000000000e0	-9.128566779e-1
+hit upper 1 g 0 gap 0 e 0.2 substeps 8 iterations 64	-8.767849611e-1	0.000000000e0	-8.767849611e-1
+hit upper 1 g 9.81 gap 0 e 1 substeps 1 iterations 1	-2.799967197e-1	4.290352403e-2	-3.122981884e-1
+hit upper 1 g 9.81 gap 0 e 1 substeps 1 iterations 64	-1.298399297e-6	-1.298399297e-6	-1.095345891e-2
+hit upper 1 g 9.81 gap 0 e 1 substeps 4 iterations 1	-2.923050236e-1	-1.392304687e-4	-3.005196212e-1
+hit upper 1 g 9.81 gap 0 e 1 substeps 4 iterations 64	-3.735179458e-5	-3.735179458e-5	-2.775551014e-3
+hit upper 1 g 9.81 gap 0 e 1 substeps 8 iterations 1	-2.942623876e-1	-6.961523437e-5	-2.983696864e-1
+hit upper 1 g 9.81 gap 0 e 1 substeps 8 iterations 64	-2.535025438e-5	-2.320507812e-5	-1.394449864e-3
+hit upper 1 g 9.81 gap 0 e 0.8 substeps 1 iterations 1	-5.629002437e-1	-5.569218750e-4	-7.683303191e-1
+hit upper 1 g 9.81 gap 0 e 0.8 substeps 1 iterations 64	-3.600012984e-1	-1.850040026e-4	-3.709534589e-1
+hit upper 1 g 9.81 gap 0 e 0.8 substeps 4 iterations 1	-6.011031372e-1	-1.392304687e-4	-7.501392794e-1
+hit upper 1 g 9.81 gap 0 e 0.8 substeps 4 iterations 64	-3.600373518e-1	-4.641015625e-5	-3.627755510e-1
+hit upper 1 g 9.81 gap 0 e 0.8 substeps 8 iterations 1	-6.018189240e-1	-6.961523437e-5	-7.457392333e-1
+hit upper 1 g 9.81 gap 0 e 0.8 substeps 8 iterations 64	-3.600253503e-1	-2.320507812e-5	-3.613944499e-1
+hit upper 1 g 9.81 gap 0 e 0.5 substeps 1 iterations 1	-7.437878036e-1	7.911244012e-2	-1.000556964e0
+hit upper 1 g 9.81 gap 0 e 0.5 substeps 1 iterations 64	-7.500012984e-1	-1.850040026e-4	-7.609534589e-1
+hit upper 1 g 9.81 gap 0 e 0.5 substeps 4 iterations 1	-7.387182707e-1	3.837987824e-7	-1.000034850e0
+hit upper 1 g 9.81 gap 0 e 0.5 substeps 4 iterations 64	-7.500373518e-1	-4.641015625e-5	-7.527755510e-1
+hit upper 1 g 9.81 gap 0 e 0.5 substeps 8 iterations 1	-7.388458577e-1	0.000000000e0	-1.000008745e0
+hit upper 1 g 9.81 gap 0 e 0.5 substeps 8 iterations 64	-7.500253503e-1	-2.320507812e-5	-7.513944499e-1
+hit upper 1 g 9.81 gap 0 e 0.2 substeps 1 iterations 1	-8.536086067e-1	1.092916370e-1	-1.000556965e0
+hit upper 1 g 9.81 gap 0 e 0.2 substeps 1 iterations 64	-9.600012984e-1	0.000000000e0	-1.000000043e0
+hit upper 1 g 9.81 gap 0 e 0.2 substeps 4 iterations 1	-8.449548973e-1	2.803880979e-5	-1.000034850e0
+hit upper 1 g 9.81 gap 0 e 0.2 substeps 4 iterations 64	-9.600373518e-1	0.000000000e0	-1.000000043e0
+hit upper 1 g 9.81 gap 0 e 0.2 substeps 8 iterations 1	-8.441768895e-1	8.430830347e-7	-1.000008745e0
+hit upper 1 g 9.81 gap 0 e 0.2 substeps 8 iterations 64	-9.600253503e-1	0.000000000e0	-1.000000043e0
+hit upper 1 g 9.81 gap 0.01 e 1 substeps 1 iterations 1	1.201340178e-2	1.257032365e-2	-2.028806697e-2
+hit upper 1 g 9.81 gap 0.01 e 1 substeps 1 iterations 64	1.201340178e-2	1.257032365e-2	-2.028806697e-2
+hit upper 1 g 9.81 gap 0.01 e 1 substeps 4 iterations 1	-1.392304688e-4	-1.392304687e-4	-8.353828125e-3
+hit upper 1 g 9.81 gap 0.01 e 1 substeps 4 iterations 64	-1.392304688e-4	-1.392304687e-4	-8.353828125e-3
+hit upper 1 g 9.81 gap 0.01 e 1 substeps 8 iterations 1	-6.961523437e-5	-6.961523437e-5	-4.176914062e-3
+hit upper 1 g 9.81 gap 0.01 e 1 substeps 8 iterations 64	-6.961523437e-5	-6.961523437e-5	-4.176914062e-3
+hit upper 1 g 9.81 gap 0.01 e 0.8 substeps 1 iterations 1	-2.405569219e-1	-5.569218750e-4	-6.358989344e-1
+hit upper 1 g 9.81 gap 0.01 e 0.8 substeps 1 iterations 64	-2.405569219e-1	-5.569218750e-4	-6.358989344e-1
+hit upper 1 g 9.81 gap 0.01 e 0.8 substeps 4 iterations 1	-2.401392305e-1	-1.392304687e-4	-6.223137282e-1
+hit upper 1 g 9.81 gap 0.01 e 0.8 substeps 4 iterations 64	-2.401392305e-1	-1.392304687e-4	-6.223137282e-1
+hit upper 1 g 9.81 gap 0.01 e 0.8 substeps 8 iterations 1	-2.400696152e-1	-6.961523437e-5	-6.205565924e-1
+hit upper 1 g 9.81 gap 0.01 e 0.8 substeps 8 iterations 64	-2.400696152e-1	-6.961523437e-5	-6.205565924e-1
+hit upper 1 g 9.81 gap 0.01 e 0.5 substeps 1 iterations 1	-5.005569219e-1	4.749010683e-5	-1.065956950e0
+hit upper 1 g 9.81 gap 0.01 e 0.5 substeps 1 iterations 64	-5.005569219e-1	-1.856406250e-4	-1.063127771e0
+hit upper 1 g 9.81 gap 0.01 e 0.5 substeps 4 iterations 1	-5.001392305e-1	1.142873253e-9	-1.065434850e0
+hit upper 1 g 9.81 gap 0.01 e 0.5 substeps 4 iterations 64	-5.001392305e-1	0.000000000e0	-1.065400043e0
+hit upper 1 g 9.81 gap 0.01 e 0.5 substeps 8 iterations 1	-5.000696152e-1	0.000000000e0	-1.065408745e0
+hit upper 1 g 9.81 gap 0.01 e 0.5 substeps 8 iterations 64	-5.000696152e-1	0.000000000e0	-1.065400043e0
+hit upper 1 g 9.81 gap 0.01 e 0.2 substeps 1 iterations 1	-6.405569219e-1	2.712995654e-5	-1.065956965e0
+hit upper 1 g 9.81 gap 0.01 e 0.2 substeps 1 iterations 64	-6.405569219e-1	0.000000000e0	-1.065400043e0
+hit upper 1 g 9.81 gap 0.01 e 0.2 substeps 4 iterations 1	-6.401392305e-1	1.356445812e-6	-1.065434850e0
+hit upper 1 g 9.81 gap 0.01 e 0.2 substeps 4 iterations 64	-6.401392305e-1	0.000000000e0	-1.065400043e0
+hit upper 1 g 9.81 gap 0.01 e 0.2 substeps 8 iterations 1	-6.400696152e-1	0.000000000e0	-1.065408745e0
+hit upper 1 g 9.81 gap 0.01 e 0.2 substeps 8 iterations 64	-6.400696152e-1	0.000000000e0	-1.065400043e0
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 1	-2.257600000e-1	1.253531201e-1	-7.383424113e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 2	-2.257600000e-1	1.714220535e-10	-5.572802908e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 3	-2.257600000e-1	2.572347602e-10	-3.974149246e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 4	-2.257600000e-1	3.170502215e-10	-3.296548404e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 5	-2.257600000e-1	3.559363832e-10	-3.018109775e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 6	-2.257600000e-1	3.803468158e-10	-2.900948815e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 8	-2.257600000e-1	4.045410591e-10	-2.824863298e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 12	-2.257600000e-1	4.166575233e-10	-2.800800541e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 16	-2.257600000e-1	4.182405862e-10	-2.798320548e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 32	-2.257600000e-1	4.184761180e-10	-2.797963936e-1
+hit upper 3 g 0 gap 0 e 0.66 substeps 1 iterations 64	-2.257600000e-1	4.184762495e-10	-2.797963836e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 1	-2.204400000e-1	1.228898738e-1	-7.340199678e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 2	-2.204400000e-1	1.699600460e-10	-5.408692351e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 3	-2.204400000e-1	2.550406306e-10	-3.748659658e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 4	-2.204400000e-1	3.143458169e-10	-3.035398164e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 5	-2.204400000e-1	3.529005236e-10	-2.736648697e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 6	-2.204400000e-1	3.771027934e-10	-2.607852813e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 8	-2.204400000e-1	4.010903214e-10	-2.521067609e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 12	-2.204400000e-1	4.131032306e-10	-2.491954192e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 16	-2.204400000e-1	4.146735301e-10	-2.488829280e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 32	-2.204400000e-1	4.149068249e-10	-2.488376863e-1
+hit upper 3 g 0 gap 0 e 0.67 substeps 1 iterations 64	-2.204400000e-1	4.149072197e-10	-2.488376736e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 1	-2.095600000e-1	1.175446386e-1	-7.251519066e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 2	-2.095600000e-1	1.670547815e-10	-5.067334287e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 3	-2.095600000e-1	2.506807930e-10	-3.279282154e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 4	-2.095600000e-1	3.089721401e-10	-2.491118129e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 5	-2.095600000e-1	3.468677526e-10	-2.149447808e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 6	-1.995948695e-1	9.965130107e-3	-1.995948695e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 8	-1.886350127e-1	2.092498694e-2	-1.886350127e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 12	-1.846429552e-1	2.491704436e-2	-1.846429552e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 16	-1.841922676e-1	2.536773196e-2	-1.841922676e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 32	-1.841264921e-1	2.543350749e-2	-1.841264921e-1
+hit upper 3 g 0 gap 0 e 0.69 substeps 1 iterations 64	-1.841264736e-1	2.543352600e-2	-1.841264736e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 1	-2.040000000e-1	1.146577321e-1	-7.206043866e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 2	-2.040000000e-1	1.656113271e-10	-4.889939619e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 3	-2.040000000e-1	2.485150851e-10	-3.035181841e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 4	-2.040000000e-1	3.063028678e-10	-2.207729469e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 5	-1.843418419e-1	1.965815780e-2	-1.843418419e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 6	-1.676831511e-1	3.631684853e-2	-1.676831511e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 8	-1.555099787e-1	4.849002093e-2	-1.555099787e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 12	-1.509412899e-1	5.305870967e-2	-1.509412899e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 16	-1.504167691e-1	5.358323048e-2	-1.504167691e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 32	-1.503400212e-1	5.365997839e-2	-1.503400212e-1
+hit upper 3 g 0 gap 0 e 0.7 substeps 1 iterations 64	-1.503399996e-1	5.366000000e-2	-1.503399996e-1
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 1	-1.868400000e-1	1.051100423e-1	-7.064962811e-1
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 2	-1.868400000e-1	1.613189253e-10	-4.329997717e-1
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 3	-1.868400000e-1	2.420741467e-10	-2.263941697e-1
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 4	-1.310992821e-1	5.574071755e-2	-1.310992821e-1
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 5	-8.738512789e-2	9.945487178e-2	-8.738512789e-2
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 6	-6.649375661e-2	1.203462430e-1	-6.649375661e-2
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 8	-5.037818606e-2	1.364618136e-1	-5.037818606e-2
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 12	-4.392853237e-2	1.429114672e-1	-4.392853237e-2
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 16	-4.316278908e-2	1.436772105e-1	-4.316278908e-2
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 32	-4.305018533e-2	1.437898143e-1	-4.305018533e-2
+hit upper 3 g 0 gap 0 e 0.73 substeps 1 iterations 64	-4.305015361e-2	1.437898460e-1	-4.305015361e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 1	-1.750000000e-1	9.798063305e-2	-6.966931006e-1
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 2	-1.750000000e-1	1.584886625e-10	-3.932813611e-1
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 3	-1.716237089e-1	3.376290891e-3	-1.716237089e-1
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 4	-6.730242641e-2	1.076975733e-1	-6.730242641e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 5	-1.830802228e-2	1.566919774e-1	-1.830802228e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 6	5.670480900e-3	1.806704805e-1	5.670480900e-3
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 8	2.467641130e-2	1.996764109e-1	2.467641130e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 12	3.251099851e-2	2.075109981e-1	3.251099851e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 16	3.345465578e-2	2.084546554e-1	3.345465578e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 32	3.359371120e-2	2.085937108e-1	3.359371120e-2
+hit upper 3 g 0 gap 0 e 0.75 substeps 1 iterations 64	3.359375039e-2	2.085937500e-1	3.359375039e-2
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 2	2.915755976e-1	2.915755975e-1	2.915755976e-1
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 3	7.787096869e-1	7.787096867e-1	7.787096869e-1
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 4	1.049048803e0	1.049048803e0	1.049048803e0
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 5	1.198428250e0	1.198428250e0	1.198428250e0
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 6	1.282521588e0	1.282521587e0	1.282521588e0
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 8	1.358958589e0	1.358958588e0	1.358958589e0
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 12	1.394762754e0	1.394762754e0	1.394762754e0
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 16	1.399322640e0	1.399322640e0	1.399322640e0
+hit upper 3 g 0 gap 0 e 1 substeps 1 iterations 32	1.399999809e0	1.399999809e0	1.399999809e0
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 1	-2.074000000e-1	5.049787748e-13	-4.295820478e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 2	-2.074000000e-1	8.977510093e-13	-2.923411695e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 3	-2.074000000e-1	1.053478292e-12	-2.507858971e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 4	-2.074000000e-1	1.108249295e-12	-2.375068124e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 5	-2.074000000e-1	1.126703669e-12	-2.331476718e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 6	-2.074000000e-1	1.133118291e-12	-2.317022222e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 8	-2.074000000e-1	1.136078885e-12	-2.310610263e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 12	-2.074000000e-1	1.136078885e-12	-2.309819188e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 16	-2.074000000e-1	1.136276258e-12	-2.309809422e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 32	-2.074000000e-1	1.136473631e-12	-2.309809300e-1
+hit upper 1 g 0 gap 0 e 0.83 substeps 1 iterations 64	-2.074000000e-1	1.136078885e-12	-2.309809300e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 1	-1.736000000e-1	3.424421240e-13	-3.756304148e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 2	-1.736000000e-1	6.088956499e-13	-2.201917180e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 3	-1.710159608e-1	2.584039177e-3	-1.710159608e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 4	-1.550147402e-1	1.858525976e-2	-1.550147402e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 5	-1.497277777e-1	2.387222225e-2	-1.497277777e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 6	-1.479707759e-1	2.562922414e-2	-1.479707759e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 8	-1.471907464e-1	2.640925363e-2	-1.471907464e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 12	-1.470944832e-1	2.650551676e-2	-1.470944832e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 16	-1.470932949e-1	2.650670515e-2	-1.470932949e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 32	-1.470932800e-1	2.650672000e-2	-1.470932800e-1
+hit upper 1 g 0 gap 0 e 0.86 substeps 1 iterations 64	-1.470932800e-1	2.650672000e-2	-1.470932800e-1
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 1	-1.266666667e-1	1.748724622e-13	-2.980986199e-1
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 2	-1.158451486e-1	1.082151809e-2	-1.158451486e-1
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 3	-5.535649533e-2	7.131017134e-2	-5.535649533e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 4	-3.530200643e-2	9.136466024e-2	-3.530200643e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 5	-2.863202656e-2	9.803464010e-2	-2.863202656e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 6	-2.641045212e-2	1.002562145e-1	-2.641045212e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 8	-2.542337247e-2	1.012432942e-1	-2.542337247e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 12	-2.530152310e-2	1.013651436e-1	-2.530152310e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 16	-2.530001880e-2	1.013666479e-1	-2.530001880e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 32	-2.530000000e-2	1.013666667e-1	-2.530000000e-2
+hit upper 1 g 0 gap 0 e 0.9 substeps 1 iterations 64	-2.530000000e-2	1.013666667e-1	-2.530000000e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 1	-1.024000000e-1	1.119104809e-13	-2.568354883e-1
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 2	-6.002185431e-2	4.237814569e-2	-6.002185431e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 3	6.642888039e-3	1.090428880e-1	6.642888039e-3
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 4	2.891500500e-2	1.313150050e-1	2.891500500e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 5	3.634225041e-2	1.387422504e-1	3.634225041e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 6	3.881826706e-2	1.412182671e-1	3.881826706e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 8	3.991875715e-2	1.423187572e-1	3.991875715e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 12	4.005462169e-2	1.424546217e-1	4.005462169e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 16	4.005629903e-2	1.424562990e-1	4.005629903e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 32	4.005632000e-2	1.424563200e-1	4.005632000e-2
+hit upper 1 g 0 gap 0 e 0.92 substeps 1 iterations 64	4.005632000e-2	1.424563200e-1	4.005632000e-2
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 2	1.892918153e-1	1.892918153e-1	1.892918153e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 3	2.843959536e-1	2.843959536e-1	2.843959536e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 4	3.169101673e-1	3.169101673e-1	3.169101673e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 5	3.278385534e-1	3.278385534e-1	3.278385534e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 6	3.314913838e-1	3.314913838e-1	3.314913838e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 8	3.331164745e-1	3.331164745e-1	3.331164745e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 12	3.333171717e-1	3.333171717e-1	3.333171717e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 16	3.333196496e-1	3.333196496e-1	3.333196496e-1
+hit upper 1 g 0 gap 0 e 1 substeps 1 iterations 32	3.333196805e-1	3.333196805e-1	3.333196805e-1
+column 1 mass 1 v 1 e 0.3 substeps 1 ground first	-1.961998564e-9	1.043832814e-1	-1.939166667e-2	4.367025924e-2	4.180678221e-3	0.000000000e0
+column 1 mass 1 v 1 e 0.3 substeps 1 ground last	-1.961998564e-9	1.226249912e-1	-1.939166667e-2	8.174997058e-2	4.087503434e-3	2.452499706e-1
+column 1 mass 1 v 1 e 0.3 substeps 4 ground first	-1.962000007e-9	1.643161110e-1	-1.836979167e-2	4.796214749e-3	1.963007637e-4	0.000000000e0
+column 1 mass 1 v 1 e 0.3 substeps 4 ground last	-1.962000007e-9	5.376069007e-8	-1.836979167e-2	4.666834090e-3	5.173082462e-9	3.832185755e-3
+column 1 mass 1 v 1 e 0.3 substeps 8 ground first	-1.962000007e-9	1.340899730e-1	-1.819947917e-2	1.281921769e-11	4.258204900e-5	0.000000000e0
+column 1 mass 1 v 1 e 0.3 substeps 8 ground last	-1.962000007e-9	1.739033034e-7	-1.819947917e-2	3.774291017e-3	3.950817451e-9	2.794377783e-4
+column 1 mass 1 v 1 e 0.5 substeps 1 ground first	8.803110200e-3	6.916883880e-1	-1.939166667e-2	2.442504440e-1	3.340232905e-3	0.000000000e0
+column 1 mass 1 v 1 e 0.5 substeps 1 ground last	-1.961998564e-9	2.043749853e-1	-1.939166667e-2	8.174997058e-2	4.087503434e-3	2.452499706e-1
+column 1 mass 1 v 1 e 0.5 substeps 4 ground first	3.008545434e-3	1.233375000e0	-1.836979167e-2	5.457500000e-1	1.764082392e-4	0.000000000e0
+column 1 mass 1 v 1 e 0.5 substeps 4 ground last	-1.962000007e-9	3.431163964e-8	-1.836979167e-2	2.978509565e-3	4.814641907e-9	3.832185755e-3
+column 1 mass 1 v 1 e 0.5 substeps 8 ground first	1.366453565e-3	1.233375000e0	-1.819947917e-2	5.508593750e-1	4.859096425e-5	0.000000000e0
+column 1 mass 1 v 1 e 0.5 substeps 8 ground last	-1.962000007e-9	2.293727471e-8	-1.819947917e-2	4.978165913e-4	3.977640051e-9	2.794377783e-4
+column 1 mass 1 v 1 e 0.8 substeps 1 ground first	2.533698640e-2	2.328840000e0	-1.939166667e-2	1.878311000e0	3.040481076e-3	0.000000000e0
+column 1 mass 1 v 1 e 0.8 substeps 1 ground last	-1.961998564e-9	3.269999765e-1	-1.939166667e-2	2.186813068e-1	4.087503434e-3	3.269999765e-1
+column 1 mass 1 v 1 e 0.8 substeps 4 ground first	6.153219389e-3	2.358270000e0	-1.836979167e-2	1.920739250e0	1.962138313e-4	0.000000000e0
+column 1 mass 1 v 1 e 0.8 substeps 4 ground last	-1.962000007e-9	5.886800085e-8	-1.836979167e-2	1.379553969e-2	4.314924140e-9	1.379553969e-2
+column 1 mass 1 v 1 e 0.8 substeps 8 ground first	2.382865668e-3	2.363175000e0	-1.819947917e-2	1.927810625e0	4.435356381e-5	4.790811430e-4
+column 1 mass 1 v 1 e 0.8 substeps 8 ground last	-1.962000007e-9	1.504144861e-7	-1.819947917e-2	3.264504080e-3	4.038548496e-9	7.487527484e-4
+column 1 mass 1 v 3 e 0.3 substeps 1 ground first	-1.961998564e-9	3.137065127e-1	-5.272500000e-2	3.137067386e-1	1.318188789e-2	0.000000000e0
+column 1 mass 1 v 3 e 0.3 substeps 1 ground last	-1.961998564e-9	1.226249912e-1	-5.272500000e-2	2.728310882e-1	4.087503434e-3	2.452499706e-1
+column 1 mass 1 v 3 e 0.3 substeps 4 ground first	-1.962000007e-9	4.541553227e-2	-5.170312500e-2	4.541605541e-2	3.647022252e-4	0.000000000e0
+column 1 mass 1 v 3 e 0.3 substeps 4 ground last	-1.962000007e-9	7.269281814e-8	-5.170312500e-2	6.310285849e-3	3.950822502e-9	3.832185748e-3
+column 1 mass 1 v 3 e 0.3 substeps 8 ground first	3.767127691e-4	4.331238724e-2	-5.153281250e-2	4.331720791e-2	4.842553855e-5	0.000000000e0
+column 1 mass 1 v 3 e 0.3 substeps 8 ground last	-1.962000007e-9	1.318707684e-7	-5.153281250e-2	9.124513642e-2	4.007352838e-9	2.794377783e-4
+column 1 mass 1 v 3 e 0.5 substeps 1 ground first	4.840602767e-3	4.895617913e-1	-5.272500000e-2	4.895617913e-1	9.728141620e-3	0.000000000e0
+column 1 mass 1 v 3 e 0.5 substeps 1 ground last	-1.961998564e-9	2.043749853e-1	-5.272500000e-2	1.692186337e-1	4.087503434e-3	2.452499706e-1
+column 1 mass 1 v 3 e 0.5 substeps 4 ground first	4.260315325e-3	2.191816406e-1	-5.170312500e-2	8.184726562e-1	1.764761505e-4	0.000000000e0
+column 1 mass 1 v 3 e 0.5 substeps 4 ground last	-1.962000007e-9	6.437772654e-9	-5.170312500e-2	5.588473086e-4	6.337384284e-9	3.832185788e-3
+column 1 mass 1 v 3 e 0.5 substeps 8 ground first	2.848874686e-3	1.254468024e-1	-5.153281250e-2	1.524750726e-1	4.369305456e-5	0.000000000e0
+column 1 mass 1 v 3 e 0.5 substeps 8 ground last	-1.962000007e-9	1.287530624e-8	-5.153281250e-2	2.794377783e-4	3.977640051e-9	2.794377783e-4
+column 1 mass 1 v 3 e 0.8 substeps 1 ground first	8.357836273e-2	1.396694235e0	-5.272500000e-2	1.396694235e0	4.547522215e-3	0.000000000e0
+column 1 mass 1 v 3 e 0.8 substeps 1 ground last	-1.961998564e-9	3.269999765e-1	-5.272500000e-2	2.186813068e-1	4.087503434e-3	3.269999765e-1
+column 1 mass 1 v 3 e 0.8 substeps 4 ground first	9.760100560e-3	4.119985027e-1	-5.170312500e-2	2.637814500e0	1.711446045e-4	0.000000000e0
+column 1 mass 1 v 3 e 0.8 substeps 4 ground last	-1.962000007e-9	5.886800085e-8	-5.170312500e-2	1.379553969e-2	4.233248196e-9	1.379553969e-2
+column 1 mass 1 v 3 e 0.8 substeps 8 ground first	4.984263817e-3	1.975537170e0	-5.153281250e-2	2.644885875e0	4.258204900e-5	0.000000000e0
+column 1 mass 1 v 3 e 0.8 substeps 8 ground last	-1.962000007e-9	1.287530624e-8	-5.153281250e-2	2.794377783e-4	4.158459022e-9	7.487527484e-4
+column 1 mass 3 v 1 e 0.3 substeps 1 ground first	1.360617687e-4	4.414424681e-1	-1.939166667e-2	4.414427859e-1	2.779468374e-2	0.000000000e0
+column 1 mass 3 v 1 e 0.3 substeps 1 ground last	-1.961998231e-9	2.329875229e-1	-1.939166667e-2	4.636248723e-1	1.021875912e-2	6.131250762e-1
+column 1 mass 3 v 1 e 0.3 substeps 4 ground first	1.009976318e-2	4.418387334e-1	-1.836979167e-2	4.418438233e-1	3.152160058e-3	0.000000000e0
+column 1 mass 3 v 1 e 0.3 substeps 4 ground last	-1.962000007e-9	5.291089511e-6	-1.836979167e-2	4.593065468e-1	4.053235797e-8	8.621838556e-3
+column 1 mass 3 v 1 e 0.3 substeps 8 ground first	1.179487113e-2	4.409124530e-1	-1.819947917e-2	4.409355941e-1	4.466982938e-4	0.000000000e0
+column 1 mass 3 v 1 e 0.3 substeps 8 ground last	-1.961999951e-9	3.481330844e-8	-1.819947917e-2	4.662230584e-1	1.976699637e-8	1.625796524e-3
+column 1 mass 3 v 1 e 0.5 substeps 1 ground first	-1.961998564e-9	3.018700924e-1	-1.939166667e-2	3.018703097e-1	2.159146348e-2	0.000000000e0
+column 1 mass 3 v 1 e 0.5 substeps 1 ground last	-1.961998564e-9	3.883125869e-1	-1.939166667e-2	3.520283972e-1	1.021876075e-2	6.131251739e-1
+column 1 mass 3 v 1 e 0.5 substeps 4 ground first	4.502823254e-3	3.200745513e-1	-1.836979167e-2	3.200782385e-1	2.291618192e-3	0.000000000e0
+column 1 mass 3 v 1 e 0.5 substeps 4 ground last	-1.962000007e-9	4.336368259e-6	-1.836979167e-2	3.764295286e-1	3.292363027e-8	2.015796437e-2
+column 1 mass 3 v 1 e 0.5 substeps 8 ground first	5.880254476e-3	2.976085199e-1	-1.819947917e-2	2.976250580e-1	1.698677003e-4	0.000000000e0
+column 1 mass 3 v 1 e 0.5 substeps 8 ground last	-1.961999951e-9	1.425017014e-7	-1.819947917e-2	3.658314885e-1	2.090651635e-8	3.063358887e-3
+column 1 mass 3 v 1 e 0.8 substeps 1 ground first	-1.961998564e-9	9.812858267e-2	-1.939166667e-2	9.812865332e-2	1.253627964e-2	0.000000000e0
+column 1 mass 3 v 1 e 0.8 substeps 1 ground last	-1.961998564e-9	6.213002544e-1	-1.939166667e-2	2.227432885e-1	1.021876315e-2	6.213002544e-1
+column 1 mass 3 v 1 e 0.8 substeps 4 ground first	4.538434793e-5	1.087964298e-1	-1.836979167e-2	1.087976831e-1	1.088676215e-3	0.000000000e0
+column 1 mass 3 v 1 e 0.8 substeps 4 ground last	-1.962000007e-9	2.672470720e-6	-1.836979167e-2	2.319906506e-1	2.402291716e-8	4.019963114e-2
+column 1 mass 3 v 1 e 0.8 substeps 8 ground first	4.020921654e-4	6.777217470e-2	-1.819947917e-2	6.777812256e-2	1.297831897e-4	0.000000000e0
+column 1 mass 3 v 1 e 0.8 substeps 8 ground last	-1.961999951e-9	1.097400711e-7	-1.819947917e-2	2.187517189e-1	1.328008026e-8	7.862952991e-3
+column 1 mass 3 v 3 e 0.3 substeps 1 ground first	2.195231528e-2	8.910435408e-1	-5.272500000e-2	8.910441823e-1	4.777696265e-2	0.000000000e0
+column 1 mass 3 v 3 e 0.3 substeps 1 ground last	-1.961994900e-9	2.329950046e-1	-5.272500000e-2	8.948532633e-1	1.021917477e-2	6.131250762e-1
+column 1 mass 3 v 3 e 0.3 substeps 4 ground first	2.009727642e-2	5.865600241e-1	-5.170312500e-2	5.865677229e-1	6.409344727e-3	0.000000000e0
+column 1 mass 3 v 3 e 0.3 substeps 4 ground last	-1.961852958e-9	4.286917275e-6	-5.170312500e-2	6.197233189e-1	7.977284733e-8	8.621838633e-3
+column 1 mass 3 v 3 e 0.3 substeps 8 ground first	3.004957200e-2	7.571624373e-1	-5.153281250e-2	7.571992086e-1	1.773367549e-4	0.000000000e0
+column 1 mass 3 v 3 e 0.3 substeps 8 ground last	-1.958947671e-9	4.441705656e-7	-5.153281250e-2	7.848698257e-1	3.119454062e-8	1.625796524e-3
+column 1 mass 3 v 3 e 0.5 substeps 1 ground first	1.206721873e-2	7.318442854e-1	-5.272500000e-2	7.318448124e-1	4.070143145e-2	0.000000000e0
+column 1 mass 3 v 3 e 0.5 substeps 1 ground last	-1.961995566e-9	3.883483986e-1	-5.272500000e-2	7.845786455e-1	1.021995447e-2	6.131251739e-1
+column 1 mass 3 v 3 e 0.5 substeps 4 ground first	9.936333716e-3	3.979348521e-1	-5.170312500e-2	3.979403780e-1	4.623255508e-3	0.000000000e0
+column 1 mass 3 v 3 e 0.5 substeps 4 ground last	-1.961891649e-9	3.811696008e-6	-5.170312500e-2	4.878586134e-1	6.487449550e-8	2.015796437e-2
+column 1 mass 3 v 3 e 0.5 substeps 8 ground first	1.880337706e-2	5.935882675e-1	-5.153281250e-2	5.936175018e-1	1.357291189e-4	0.000000000e0
+column 1 mass 3 v 3 e 0.5 substeps 8 ground last	-1.959723717e-9	2.666501174e-6	-5.153281250e-2	6.711278953e-1	8.751839919e-9	3.063358887e-3
+column 1 mass 3 v 3 e 0.8 substeps 1 ground first	2.385479769e-3	5.281302223e-1	-5.272500000e-2	5.281306026e-1	3.064500110e-2	0.000000000e0
+column 1 mass 3 v 3 e 0.8 substeps 1 ground last	-1.961996732e-9	6.213342771e-1	-5.272500000e-2	6.300945579e-1	1.021947196e-2	6.213002544e-1
+column 1 mass 3 v 3 e 0.8 substeps 4 ground first	4.462225075e-4	1.142975389e-1	-5.170312500e-2	1.142988556e-1	2.044731887e-3	0.000000000e0
+column 1 mass 3 v 3 e 0.8 substeps 4 ground last	-1.961918683e-9	2.830466915e-6	-5.170312500e-2	3.112054288e-1	4.635172435e-8	4.019963114e-2
+column 1 mass 3 v 3 e 0.8 substeps 8 ground first	6.057819735e-3	3.168377627e-1	-5.153281250e-2	3.168542450e-1	1.320035883e-4	0.000000000e0
+column 1 mass 3 v 3 e 0.8 substeps 8 ground last	-1.960549112e-9	2.645509770e-6	-5.153281250e-2	5.087433020e-1	9.063182260e-9	7.862952991e-3
+column 1 mass 8 v 1 e 0.3 substeps 1 ground first	2.857102805e-2	1.035249271e0	-1.939166667e-2	1.035250016e0	8.607693284e-2	0.000000000e0
+column 1 mass 8 v 1 e 0.3 substeps 1 ground last	-1.961994900e-9	5.149409093e-1	-1.939166667e-2	1.048625418e0	2.588284758e-2	1.453820425e0
+column 1 mass 8 v 1 e 0.3 substeps 4 ground first	5.921112577e-2	1.130021758e0	-1.836979167e-2	1.130034775e0	1.840398720e-2	0.000000000e0
+column 1 mass 8 v 1 e 0.3 substeps 4 ground last	-1.962000007e-9	1.319109525e-5	-1.836979167e-2	1.145086734e0	2.169180812e-7	1.186485016e-2
+column 1 mass 8 v 1 e 0.3 substeps 8 ground first	6.492248791e-2	1.149310698e0	-1.819947917e-2	1.149363656e0	1.587115370e-3	0.000000000e0
+column 1 mass 8 v 1 e 0.3 substeps 8 ground last	-1.962000007e-9	5.366371778e-5	-1.819947917e-2	1.164684536e0	7.334711355e-8	9.037251059e-3
+column 1 mass 8 v 1 e 0.5 substeps 1 ground first	1.834972612e-2	9.151665154e-1	-1.939166667e-2	9.151671743e-1	7.818635076e-2	0.000000000e0
+column 1 mass 8 v 1 e 0.5 substeps 1 ground last	-1.961995955e-9	8.334764708e-1	-1.939166667e-2	9.560885560e-1	2.505756769e-2	1.452802900e0
+column 1 mass 8 v 1 e 0.5 substeps 4 ground first	4.696975088e-2	1.008561901e0	-1.836979167e-2	1.008573520e0	1.645067797e-2	0.000000000e0
+column 1 mass 8 v 1 e 0.5 substeps 4 ground last	-1.962000007e-9	1.209893990e-5	-1.836979167e-2	1.050279398e0	1.990783928e-7	1.326061546e-2
+column 1 mass 8 v 1 e 0.5 substeps 8 ground first	5.182351718e-2	1.027779971e0	-1.819947917e-2	1.027827328e0	2.799641027e-3	0.000000000e0
+column 1 mass 8 v 1 e 0.5 substeps 8 ground last	-1.962000007e-9	4.928506807e-5	-1.819947917e-2	1.069652999e0	6.718824219e-8	9.037251059e-3
+column 1 mass 8 v 1 e 0.8 substeps 1 ground first	5.568513278e-3	7.261893009e-1	-1.939166667e-2	7.261898238e-1	6.609435824e-2	0.000000000e0
+column 1 mass 8 v 1 e 0.8 substeps 1 ground last	-1.961996399e-9	1.299782263e0	-1.939166667e-2	8.267782328e-1	2.435381521e-2	1.450862033e0
+column 1 mass 8 v 1 e 0.8 substeps 4 ground first	3.026586718e-2	8.163636331e-1	-1.836979167e-2	8.163730375e-1	1.343688878e-2	0.000000000e0
+column 1 mass 8 v 1 e 0.8 substeps 4 ground last	-1.962000007e-9	1.057675349e-5	-1.836979167e-2	9.181421166e-1	1.746560451e-7	3.893578005e-2
+column 1 mass 8 v 1 e 0.8 substeps 8 ground first	3.424852429e-2	8.358621159e-1	-1.819947917e-2	8.359006305e-1	1.252975222e-3	0.000000000e0
+column 1 mass 8 v 1 e 0.8 substeps 8 ground last	-1.962000007e-9	4.320307728e-5	-1.819947917e-2	9.376531874e-1	9.105845516e-8	9.037251059e-3
+column 1 mass 8 v 3 e 0.3 substeps 1 ground first	9.332924970e-2	1.585886086e0	-5.272500000e-2	1.585887228e0	1.210233898e-1	0.000000000e0
+column 1 mass 8 v 3 e 0.3 substeps 1 ground last	-1.961988294e-9	5.352545220e-1	-5.272500000e-2	1.596981571e0	2.701138274e-2	1.453820407e0
+column 1 mass 8 v 3 e 0.3 substeps 4 ground first	1.104011859e-1	1.451611482e0	-5.170312500e-2	1.451628205e0	2.479100308e-2	0.000000000e0
+column 1 mass 8 v 3 e 0.3 substeps 4 ground last	-1.962000007e-9	1.689978466e-5	-5.170312500e-2	1.467028996e0	2.908620264e-7	1.186485016e-2
+column 1 mass 8 v 3 e 0.3 substeps 8 ground first	1.276805030e-1	1.471419601e0	-5.153281250e-2	1.471493051e0	6.831904536e-3	0.000000000e0
+column 1 mass 8 v 3 e 0.3 substeps 8 ground last	-1.962000007e-9	6.575199281e-5	-5.153281250e-2	1.491772281e0	3.227472586e-7	9.037251059e-3
+column 1 mass 8 v 3 e 0.5 substeps 1 ground first	7.375206893e-2	1.452390600e0	-5.272500000e-2	1.452391645e0	1.116577040e-1	0.000000000e0
+column 1 mass 8 v 3 e 0.5 substeps 1 ground last	-1.961989793e-9	8.333822050e-1	-5.272500000e-2	1.491411771e0	2.505442589e-2	1.452804504e0
+column 1 mass 8 v 3 e 0.5 substeps 4 ground first	8.811168728e-2	1.317339453e0	-5.170312500e-2	1.317354628e0	2.242614329e-2	0.000000000e0
+column 1 mass 8 v 3 e 0.5 substeps 4 ground last	-1.961926677e-9	1.573105301e-5	-5.170312500e-2	1.365574258e0	2.698140526e-7	1.326061546e-2
+column 1 mass 8 v 3 e 0.5 substeps 8 ground first	1.058355977e-1	1.326988240e0	-5.153281250e-2	1.327055976e0	5.842325777e-3	0.000000000e0
+column 1 mass 8 v 3 e 0.5 substeps 8 ground last	-1.962000007e-9	6.273876325e-5	-5.153281250e-2	1.377038580e0	2.852701656e-7	9.037251059e-3
+column 1 mass 8 v 3 e 0.8 substeps 1 ground first	4.670516161e-2	1.232359072e0	-5.272500000e-2	1.232359959e0	9.668120712e-2	0.000000000e0
+column 1 mass 8 v 3 e 0.8 substeps 1 ground last	-1.961991514e-9	1.291490679e0	-5.272500000e-2	1.348683216e0	2.418107344e-2	1.450863348e0
+column 1 mass 8 v 3 e 0.8 substeps 4 ground first	5.817532802e-2	1.095396259e0	-5.170312500e-2	1.095408878e0	1.863559255e-2	0.000000000e0
+column 1 mass 8 v 3 e 0.8 substeps 4 ground last	-1.962000007e-9	1.405851761e-5	-5.170312500e-2	1.220385549e0	2.403203956e-7	3.893578005e-2
+column 1 mass 8 v 3 e 0.8 substeps 8 ground first	7.613177253e-2	1.159325989e0	-5.153281250e-2	1.159379408e0	4.416717183e-3	0.000000000e0
+column 1 mass 8 v 3 e 0.8 substeps 8 ground last	-1.960606344e-9	5.814707492e-5	-5.153281250e-2	1.261988580e0	2.364054883e-7	9.037251059e-3
+column 2 mass 1 v 1 e 0.3 substeps 1 ground first	-1.362500490e-3	4.014382236e-1	-1.939166667e-2	1.939542508e-1	1.945094989e-2	1.635000184e-1
+column 2 mass 1 v 1 e 0.3 substeps 1 ground last	-1.961998564e-9	1.716750055e-1	-1.939166667e-2	1.677314586e-1	2.217647121e-2	4.087500184e-1
+column 2 mass 1 v 1 e 0.3 substeps 4 ground first	1.060904851e-3	2.074982410e-1	-1.836979167e-2	2.074990378e-1	4.556072814e-3	0.000000000e0
+column 2 mass 1 v 1 e 0.3 substeps 4 ground last	4.473357372e-4	1.506795443e-1	-1.836979167e-2	1.506801229e-1	4.726385314e-3	8.621778993e-3
+column 2 mass 1 v 1 e 0.3 substeps 8 ground first	2.259870811e-3	1.643215430e-1	-1.819947917e-2	1.643250086e-1	2.252530759e-3	0.000000000e0
+column 2 mass 1 v 1 e 0.3 substeps 8 ground last	1.628929500e-3	1.472074230e-1	-1.819947917e-2	1.472106258e-1	2.295108884e-3	3.034894351e-3
+column 2 mass 1 v 1 e 0.5 substeps 1 ground first	-1.362500490e-3	6.166940241e-1	-1.939166667e-2	1.985564013e-1	2.191923578e-2	1.635000157e-1
+column 2 mass 1 v 1 e 0.5 substeps 1 ground last	-1.961998564e-9	2.861266251e-1	-1.939166667e-2	7.791139045e-2	2.464470876e-2	4.087500648e-1
+column 2 mass 1 v 1 e 0.5 substeps 4 ground first	2.327831890e-3	2.444770978e-1	-1.836979167e-2	2.097382300e-1	5.224253746e-3	0.000000000e0
+column 2 mass 1 v 1 e 0.5 substeps 4 ground last	2.599920114e-4	2.450300573e-1	-1.836979167e-2	1.266627524e-1	5.394566246e-3	1.349200986e-2
+column 2 mass 1 v 1 e 0.5 substeps 8 ground first	3.801411219e-3	1.946623434e-1	-1.819947917e-2	1.889795479e-1	2.590884909e-3	0.000000000e0
+column 2 mass 1 v 1 e 0.5 substeps 8 ground last	1.746311435e-3	1.546557175e-1	-1.819947917e-2	1.100533081e-1	2.633463034e-3	3.034894351e-3
+column 2 mass 1 v 1 e 0.8 substeps 1 ground first	2.087833542e-2	1.226238265e0	-1.939166667e-2	9.210929466e-1	2.562166460e-2	0.000000000e0
+column 2 mass 1 v 1 e 0.8 substeps 1 ground last	-1.961997842e-9	8.929926469e-1	-1.939166667e-2	5.696963925e-1	2.834706508e-2	4.578001078e-1
+column 2 mass 1 v 1 e 0.8 substeps 4 ground first	5.458271887e-2	9.718354730e-1	-1.836979167e-2	9.551652887e-1	6.226525144e-3	1.475326734e-2
+column 2 mass 1 v 1 e 0.8 substeps 4 ground last	-3.628516376e-9	4.360318171e-1	-1.836979167e-2	6.853582257e-1	6.396837644e-3	2.816890079e-2
+column 2 mass 1 v 1 e 0.8 substeps 8 ground first	5.845230576e-2	9.583734118e-1	-1.819947917e-2	9.421553687e-1	3.098416133e-3	2.370487215e-3
+column 2 mass 1 v 1 e 0.8 substeps 8 ground last	-2.593039283e-9	4.399789988e-1	-1.819947917e-2	6.773561049e-1	3.140994258e-3	5.868987996e-3
+column 2 mass 1 v 3 e 0.3 substeps 1 ground first	4.415706818e-3	5.788142392e-1	-5.272500000e-2	5.788143781e-1	3.390009734e-2	1.635000184e-1
+column 2 mass 1 v 3 e 0.3 substeps 1 ground last	5.835540586e-4	5.566712131e-1	-5.272500000e-2	5.566713467e-1	3.564096417e-2	4.087500184e-1
+column 2 mass 1 v 3 e 0.3 substeps 4 ground first	4.036539740e-3	2.490237104e-1	-5.170312500e-2	2.419058391e-1	3.186278961e-3	0.000000000e0
+column 2 mass 1 v 3 e 0.3 substeps 4 ground last	2.984871351e-3	2.237314540e-1	-5.170312500e-2	2.237326271e-1	3.489836412e-3	8.621800170e-3
+column 2 mass 1 v 3 e 0.3 substeps 8 ground first	1.165939162e-2	4.643466754e-1	-5.153281250e-2	4.643544347e-1	5.045663375e-4	0.000000000e0
+column 2 mass 1 v 3 e 0.3 substeps 8 ground last	1.137169390e-2	4.639787417e-1	-5.153281250e-2	4.639864954e-1	5.877985715e-4	3.034894351e-3
+column 2 mass 1 v 3 e 0.5 substeps 1 ground first	1.298647858e-3	4.824847912e-1	-5.272500000e-2	4.824848360e-1	2.929442147e-2	0.000000000e0
+column 2 mass 1 v 3 e 0.5 substeps 1 ground last	-1.961998564e-9	4.378742673e-1	-5.272500000e-2	4.378743723e-1	3.200445251e-2	4.087500648e-1
+column 2 mass 1 v 3 e 0.5 substeps 4 ground first	5.318553090e-3	3.847155164e-1	-5.170312500e-2	3.870909712e-1	1.452245282e-3	1.245398017e-2
+column 2 mass 1 v 3 e 0.5 substeps 4 ground last	1.610135354e-3	1.258956939e-1	-5.170312500e-2	2.503400577e-1	2.839467218e-3	1.349200986e-2
+column 2 mass 1 v 3 e 0.5 substeps 8 ground first	9.487899004e-3	4.003949393e-1	-5.153281250e-2	4.003986706e-1	1.738074684e-4	2.370164239e-3
+column 2 mass 1 v 3 e 0.5 substeps 8 ground last	4.976640324e-3	2.939544335e-1	-5.153281250e-2	2.939595756e-1	3.923652788e-4	3.034894351e-3
+column 2 mass 1 v 3 e 0.8 substeps 1 ground first	3.987845613e-2	1.542194115e0	-5.272500000e-2	9.860985121e-1	3.447844130e-2	1.635000523e-1
+column 2 mass 1 v 3 e 0.8 substeps 1 ground last	-1.961997731e-9	5.709051640e-1	-5.272500000e-2	6.997608361e-1	3.719186530e-2	4.578001078e-1
+column 2 mass 1 v 3 e 0.8 substeps 4 ground first	9.713982309e-2	1.357419749e0	-5.170312500e-2	1.355504934e0	6.120051811e-4	1.475326734e-2
+column 2 mass 1 v 3 e 0.8 substeps 4 ground last	1.007093141e-4	2.816835315e-2	-5.170312500e-2	9.946426134e-1	7.701883457e-4	2.816890079e-2
+column 2 mass 1 v 3 e 0.8 substeps 8 ground first	6.971210708e-2	1.098620453e0	-5.153281250e-2	1.486799205e0	1.342729574e-4	3.139657431e-3
+column 2 mass 1 v 3 e 0.8 substeps 8 ground last	-1.961883933e-9	2.159935381e-2	-5.153281250e-2	9.866286258e-1	1.877553757e-4	5.868987996e-3
+column 2 mass 3 v 1 e 0.3 substeps 1 ground first	1.125892186e-2	8.002958789e-1	-1.939166667e-2	8.002961258e-1	6.576238984e-2	3.270002120e-1
+column 2 mass 3 v 1 e 0.3 substeps 1 ground last	9.147067823e-3	8.108069566e-1	-1.939166667e-2	8.108072068e-1	6.917738595e-2	7.356389942e-1
+column 2 mass 3 v 1 e 0.3 substeps 4 ground first	3.395388795e-2	8.498737350e-1	-1.836979167e-2	8.498779309e-1	1.331877889e-2	2.835037831e-2
+column 2 mass 3 v 1 e 0.3 substeps 4 ground last	3.470867421e-2	8.626503146e-1	-1.836979167e-2	8.626545735e-1	1.369441108e-2	2.623944367e-2
+column 2 mass 3 v 1 e 0.3 substeps 8 ground first	3.692813449e-2	8.629144885e-1	-1.819947917e-2	8.629315289e-1	3.357504133e-3	1.360611538e-2
+column 2 mass 3 v 1 e 0.3 substeps 8 ground last	3.773900521e-2	8.736922758e-1	-1.819947917e-2	8.737095290e-1	3.400082258e-3	1.311992100e-2
+column 2 mass 3 v 1 e 0.5 substeps 1 ground first	2.394156915e-3	6.314999699e-1	-1.939166667e-2	6.315001647e-1	5.608292801e-2	3.270421278e-1
+column 2 mass 3 v 1 e 0.5 substeps 1 ground last	1.998522549e-3	6.882604850e-1	-1.939166667e-2	6.882606974e-1	6.185547491e-2	7.355898078e-1
+column 2 mass 3 v 1 e 0.5 substeps 4 ground first	2.195558870e-2	6.790874486e-1	-1.836979167e-2	6.790908013e-1	1.072403225e-2	3.358738484e-2
+column 2 mass 3 v 1 e 0.5 substeps 4 ground last	2.503172180e-2	7.382098076e-1	-1.836979167e-2	7.382134522e-1	1.185243960e-2	2.696209209e-2
+column 2 mass 3 v 1 e 0.5 substeps 8 ground first	2.578728594e-2	7.176169838e-1	-1.819947917e-2	7.176315585e-1	3.865035357e-3	1.398594939e-2
+column 2 mass 3 v 1 e 0.5 substeps 8 ground last	2.801974193e-2	7.547299305e-1	-1.819947917e-2	7.547452382e-1	3.907613482e-3	1.348122613e-2
+column 2 mass 3 v 1 e 0.8 substeps 1 ground first	-1.362500490e-3	1.441086408e0	-1.939166667e-2	4.103200058e-1	3.706975227e-2	4.066886266e-2
+column 2 mass 3 v 1 e 0.8 substeps 1 ground last	-1.961998564e-9	7.191964623e-1	-1.939166667e-2	4.095672478e-1	4.589375923e-2	7.354583031e-1
+column 2 mass 3 v 1 e 0.8 substeps 4 ground first	1.204994825e-2	6.154450801e-1	-1.836979167e-2	5.253695441e-1	9.254628524e-3	2.941571445e-2
+column 2 mass 3 v 1 e 0.8 substeps 4 ground last	9.639385918e-3	6.460981906e-1	-1.836979167e-2	4.593766779e-1	9.424941024e-3	2.508988552e-2
+column 2 mass 3 v 1 e 0.8 substeps 8 ground first	1.587024317e-2	5.675078238e-1	-1.819947917e-2	5.188647232e-1	4.626332194e-3	1.452859411e-2
+column 2 mass 3 v 1 e 0.8 substeps 8 ground last	1.320456768e-2	5.828232768e-1	-1.819947917e-2	5.085210100e-1	4.668910319e-3	1.402318382e-2
+column 2 mass 3 v 3 e 0.3 substeps 1 ground first	5.390497067e-2	1.279542649e0	-5.272500000e-2	1.279543044e0	9.362606599e-2	3.270001966e-1
+column 2 mass 3 v 3 e 0.3 substeps 1 ground last	5.034357210e-2	1.272373528e0	-5.272500000e-2	1.272373921e0	9.610340549e-2	7.356388631e-1
+column 2 mass 3 v 3 e 0.3 substeps 4 ground first	6.379613338e-2	1.167892795e0	-5.170312500e-2	1.167898561e0	1.853896685e-2	1.074081364e-2
+column 2 mass 3 v 3 e 0.3 substeps 4 ground last	6.458948571e-2	1.173012744e0	-5.170312500e-2	1.173018535e0	1.881122513e-2	2.623944371e-2
+column 2 mass 3 v 3 e 0.3 substeps 8 ground first	8.203341188e-2	1.216428349e0	-5.153281250e-2	1.216452370e0	4.048487414e-3	0.000000000e0
+column 2 mass 3 v 3 e 0.3 substeps 8 ground last	8.180712555e-2	1.213683808e0	-5.153281250e-2	1.213707775e0	4.110565711e-3	1.311992100e-2
+column 2 mass 3 v 3 e 0.5 substeps 1 ground first	3.974391334e-2	1.142072302e0	-5.272500000e-2	1.142072654e0	8.530363880e-2	3.270421529e-1
+column 2 mass 3 v 3 e 0.5 substeps 1 ground last	3.686622738e-2	1.142933849e0	-5.272500000e-2	1.142934202e0	8.813357947e-2	7.355897922e-1
+column 2 mass 3 v 3 e 0.5 substeps 4 ground first	4.395811963e-2	9.827354453e-1	-5.170312500e-2	9.827402971e-1	1.556269823e-2	0.000000000e0
+column 2 mass 3 v 3 e 0.5 substeps 4 ground last	4.768566091e-2	1.027146942e0	-5.170312500e-2	1.027152013e0	1.654054579e-2	2.696209157e-2
+column 2 mass 3 v 3 e 0.5 substeps 8 ground first	6.266421797e-2	1.099066850e0	-5.153281250e-2	1.099088554e0	3.020794851e-3	1.398594939e-2
+column 2 mass 3 v 3 e 0.5 substeps 8 ground last	6.489946629e-2	1.103645331e0	-5.153281250e-2	1.103667125e0	3.365134838e-3	1.348122613e-2
+column 2 mass 3 v 3 e 0.8 substeps 1 ground first	1.882703321e-2	1.109584245e0	-5.272500000e-2	9.125077640e-1	7.055884557e-2	3.270406850e-1
+column 2 mass 3 v 3 e 0.8 substeps 1 ground last	1.736405232e-2	9.168794491e-1	-5.272500000e-2	9.168797320e-1	7.589094368e-2	7.354583696e-1
+column 2 mass 3 v 3 e 0.8 substeps 4 ground first	2.593037065e-2	1.054469122e0	-5.170312500e-2	6.863231335e-1	8.707179359e-3	0.000000000e0
+column 2 mass 3 v 3 e 0.8 substeps 4 ground last	2.259060752e-2	7.146889827e-1	-5.170312500e-2	7.146925112e-1	1.165898015e-2	2.508988552e-2
+column 2 mass 3 v 3 e 0.8 substeps 8 ground first	4.008013782e-2	9.003570543e-1	-5.153281250e-2	9.003748342e-1	8.915603792e-4	0.000000000e0
+column 2 mass 3 v 3 e 0.8 substeps 8 ground last	4.061075921e-2	9.155325038e-1	-5.153281250e-2	9.155505833e-1	2.114718952e-3	1.402318382e-2
+column 2 mass 8 v 1 e 0.3 substeps 1 ground first	5.797360556e-2	1.420325386e0	-1.939166667e-2	1.420325867e0	1.641916904e-1	7.365115145e-1
+column 2 mass 8 v 1 e 0.3 substeps 1 ground last	5.582276758e-2	1.426365007e0	-1.939166667e-2	1.426365490e0	1.672043913e-1	1.561120992e0
+column 2 mass 8 v 1 e 0.3 substeps 4 ground first	1.077040096e-1	1.514543525e0	-1.836979167e-2	1.514551736e0	3.229794543e-2	1.179470779e-2
+column 2 mass 8 v 1 e 0.3 substeps 4 ground last	1.074223401e-1	1.514178575e0	-1.836979167e-2	1.514186784e0	3.241163762e-2	3.931152897e-2
+column 2 mass 8 v 1 e 0.3 substeps 8 ground first	1.168422100e-1	1.454658643e0	-1.819947917e-2	1.454691958e0	1.349955968e-2	0.000000000e0
+column 2 mass 8 v 1 e 0.3 substeps 8 ground last	1.167668496e-1	1.454646447e0	-1.819947917e-2	1.454679762e0	1.356211225e-2	1.240278185e-2
+column 2 mass 8 v 1 e 0.5 substeps 1 ground first	4.325044204e-2	1.300620054e0	-1.939166667e-2	1.300620495e0	1.543421609e-1	7.370058700e-1
+column 2 mass 8 v 1 e 0.5 substeps 1 ground last	4.225328755e-2	1.318137151e0	-1.939166667e-2	1.318137598e0	1.584345739e-1	1.554728871e0
+column 2 mass 8 v 1 e 0.5 substeps 4 ground first	9.140803198e-2	1.398052133e0	-1.836979167e-2	1.398059712e0	3.030921865e-2	1.052674539e-2
+column 2 mass 8 v 1 e 0.5 substeps 4 ground last	9.325270862e-2	1.414435210e0	-1.836979167e-2	1.414442878e0	3.071131355e-2	4.205447589e-2
+column 2 mass 8 v 1 e 0.5 substeps 8 ground first	1.002510025e-1	1.340608642e0	-1.819947917e-2	1.340639484e0	1.229449326e-2	0.000000000e0
+column 2 mass 8 v 1 e 0.5 substeps 8 ground last	1.022117732e-1	1.355440897e0	-1.819947917e-2	1.355472061e0	1.251708331e-2	1.444193893e-2
+column 2 mass 8 v 1 e 0.8 substeps 1 ground first	1.471970287e-2	1.104713081e0	-1.939166667e-2	1.015699253e0	1.304708814e-1	2.822354792e-2
+column 2 mass 8 v 1 e 0.8 substeps 1 ground last	2.312037836e-2	1.371777040e0	-1.939166667e-2	1.139374840e0	1.438476134e-1	1.541546161e0
+column 2 mass 8 v 1 e 0.8 substeps 4 ground first	5.981842089e-2	1.123210225e0	-1.836979167e-2	1.123216314e0	2.587249319e-2	9.917240415e-2
+column 2 mass 8 v 1 e 0.8 substeps 4 ground last	7.195553054e-2	1.245884881e0	-1.836979167e-2	1.245891635e0	2.779685840e-2	1.831540207e-2
+column 2 mass 8 v 1 e 0.8 substeps 8 ground first	6.620413061e-2	1.069961751e0	-1.819947917e-2	1.069987168e0	9.197081232e-3	2.188762805e-2
+column 2 mass 8 v 1 e 0.8 substeps 8 ground last	7.993164724e-2	1.188194101e0	-1.819947917e-2	1.188221638e0	1.080942193e-2	1.683816797e-2
+column 2 mass 8 v 3 e 0.3 substeps 1 ground first	1.533585167e-1	2.028164062e0	-5.272500000e-2	2.028164749e0	2.145636092e-1	7.346659840e-1
+column 2 mass 8 v 3 e 0.3 substeps 1 ground last	1.501086576e-1	2.028711499e0	-5.272500000e-2	2.028712186e0	2.171078605e-1	1.563509415e0
+column 2 mass 8 v 3 e 0.3 substeps 4 ground first	1.981417034e-1	1.979825102e0	-5.170312500e-2	1.979835835e0	4.143877472e-2	1.179470784e-2
+column 2 mass 8 v 3 e 0.3 substeps 4 ground last	1.978410138e-1	1.978038609e0	-5.170312500e-2	1.978049332e0	4.166188921e-2	3.923758374e-2
+column 2 mass 8 v 3 e 0.3 substeps 8 ground first	2.178731849e-1	2.040185398e0	-5.153281250e-2	2.040230523e0	2.168273383e-2	0.000000000e0
+column 2 mass 8 v 3 e 0.3 substeps 8 ground last	2.178143851e-1	2.040252308e0	-5.153281250e-2	2.040297434e0	2.173104936e-2	1.365134408e-2
+column 2 mass 8 v 3 e 0.5 substeps 1 ground first	1.321398334e-1	1.908210275e0	-5.272500000e-2	1.908210922e0	2.050393704e-1	7.342986594e-1
+column 2 mass 8 v 3 e 0.5 substeps 1 ground last	1.288150390e-1	1.908723179e0	-5.272500000e-2	1.908723826e0	2.075588203e-1	1.556481856e0
+column 2 mass 8 v 3 e 0.5 substeps 4 ground first	1.706534108e-1	1.850537830e0	-5.170312500e-2	1.850547862e0	3.821347605e-2	1.052674542e-2
+column 2 mass 8 v 3 e 0.5 substeps 4 ground last	1.734225543e-1	1.863035785e0	-5.170312500e-2	1.863045885e0	3.880572771e-2	4.188249155e-2
+column 2 mass 8 v 3 e 0.5 substeps 8 ground first	1.931570834e-1	1.916862878e0	-5.153281250e-2	1.916905329e0	2.035980351e-2	4.492626193e-11
+column 2 mass 8 v 3 e 0.5 substeps 8 ground last	1.932595548e-1	1.917753229e0	-5.153281250e-2	1.917795700e0	2.041758966e-2	1.464158245e-2
+column 2 mass 8 v 3 e 0.8 substeps 1 ground first	9.557931853e-2	1.682416506e0	-5.272500000e-2	1.682417076e0	1.861790861e-1	7.365242676e-1
+column 2 mass 8 v 3 e 0.8 substeps 1 ground last	9.853874418e-2	1.725536974e0	-5.272500000e-2	1.725537558e0	1.928476671e-1	1.542102997e0
+column 2 mass 8 v 3 e 0.8 substeps 4 ground first	1.137714340e-1	1.549677534e0	-5.170312500e-2	1.549685935e0	3.164289935e-2	9.917240415e-2
+column 2 mass 8 v 3 e 0.8 substeps 4 ground last	1.355931089e-1	1.666461198e0	-5.170312500e-2	1.666470232e0	3.409719386e-2	1.831723490e-2
+column 2 mass 8 v 3 e 0.8 substeps 8 ground first	1.454855715e-1	1.650215155e0	-5.153281250e-2	1.650252267e0	1.703152235e-2	0.000000000e0
+column 2 mass 8 v 3 e 0.8 substeps 8 ground last	1.585879614e-1	1.731609987e0	-5.153281250e-2	1.731648864e0	1.825487798e-2	1.683816793e-2
+column 3 mass 1 v 1 e 0.3 substeps 1 ground first	-1.362500490e-3	3.334344073e-1	-1.939166667e-2	3.334344497e-1	3.460399255e-2	2.452518593e-1
+column 3 mass 1 v 1 e 0.3 substeps 1 ground last	-1.961998564e-9	3.400398691e-1	-1.939166667e-2	3.400399123e-1	3.771839140e-2	5.722467591e-1
+column 3 mass 1 v 1 e 0.3 substeps 4 ground first	5.420302959e-3	3.378759312e-1	-1.836979167e-2	3.378767043e-1	5.510390096e-3	0.000000000e0
+column 3 mass 1 v 1 e 0.3 substeps 4 ground last	5.074701514e-3	3.457449024e-1	-1.836979167e-2	3.457456042e-1	5.939276455e-3	2.564175698e-2
+column 3 mass 1 v 1 e 0.3 substeps 8 ground first	7.157193919e-3	3.712903357e-1	-1.819947917e-2	3.712935234e-1	2.337692895e-3	9.627805152e-3
+column 3 mass 1 v 1 e 0.3 substeps 8 ground last	7.059642049e-3	3.762387757e-1	-1.819947917e-2	3.762420121e-1	2.380271020e-3	2.833753580e-3
+column 3 mass 1 v 1 e 0.5 substeps 1 ground first	-1.362500490e-3	4.947455647e-1	-1.939166667e-2	2.126314088e-1	3.083723904e-2	2.452543217e-1
+column 3 mass 1 v 1 e 0.5 substeps 1 ground last	-1.961998564e-9	3.678910112e-1	-1.939166667e-2	1.950708672e-1	3.351878405e-2	5.722820224e-1
+column 3 mass 1 v 1 e 0.5 substeps 4 ground first	4.174869077e-3	3.893124329e-1	-1.836979167e-2	3.209504928e-1	5.564886166e-3	0.000000000e0
+column 3 mass 1 v 1 e 0.5 substeps 4 ground last	1.829118067e-3	3.389675316e-1	-1.836979167e-2	2.405865836e-1	5.735199177e-3	1.197513419e-2
+column 3 mass 1 v 1 e 0.5 substeps 8 ground first	6.261280258e-3	3.161638960e-1	-1.819947917e-2	3.161640830e-1	2.676047045e-3	1.279036309e-2
+column 3 mass 1 v 1 e 0.5 substeps 8 ground last	3.241740427e-3	2.418588963e-1	-1.819947917e-2	2.418597363e-1	2.718625170e-3	1.282123066e-2
+column 3 mass 1 v 1 e 0.8 substeps 1 ground first	-9.562865312e-5	9.335574110e-1	-1.939166667e-2	5.848188832e-1	3.455015685e-2	2.452558896e-1
+column 3 mass 1 v 1 e 0.8 substeps 1 ground last	-1.961998564e-9	6.460047807e-1	-1.939166667e-2	4.432551600e-1	3.724429166e-2	5.886724188e-1
+column 3 mass 1 v 1 e 0.8 substeps 4 ground first	3.054085961e-2	8.531007161e-1	-1.836979167e-2	7.403322192e-1	6.567157506e-3	1.077756679e-2
+column 3 mass 1 v 1 e 0.8 substeps 4 ground last	1.727287592e-2	6.158563270e-1	-1.836979167e-2	6.306310253e-1	6.737470497e-3	2.764828559e-2
+column 3 mass 1 v 1 e 0.8 substeps 8 ground first	3.501118160e-2	8.214612603e-1	-1.819947917e-2	7.222272568e-1	3.183578269e-3	1.281471015e-2
+column 3 mass 1 v 1 e 0.8 substeps 8 ground last	1.914614176e-2	5.430797032e-1	-1.819947917e-2	6.218941771e-1	3.226156394e-3	3.476972480e-3
+column 3 mass 1 v 3 e 0.3 substeps 1 ground first	3.255357723e-3	6.400646636e-1	-5.272500000e-2	6.400647435e-1	5.162699978e-2	1.570685813e-2
+column 3 mass 1 v 3 e 0.3 substeps 1 ground last	1.851244784e-4	6.299070427e-1	-5.272500000e-2	6.299071215e-1	5.373931178e-2	5.722467587e-1
+column 3 mass 1 v 3 e 0.3 substeps 4 ground first	1.202689047e-2	5.242280624e-1	-5.170312500e-2	5.242291244e-1	8.222474287e-3	0.000000000e0
+column 3 mass 1 v 3 e 0.3 substeps 4 ground last	1.163614898e-2	5.319616702e-1	-5.170312500e-2	5.319627517e-1	8.493616277e-3	2.564175728e-2
+column 3 mass 1 v 3 e 0.3 substeps 8 ground first	1.971693023e-2	6.475941896e-1	-5.153281250e-2	6.475994205e-1	1.125884566e-3	1.281898534e-2
+column 3 mass 1 v 3 e 0.3 substeps 8 ground last	1.932850886e-2	6.461101190e-1	-5.153281250e-2	6.461153389e-1	1.330392475e-3	1.282123066e-2
+column 3 mass 1 v 3 e 0.5 substeps 1 ground first	-5.292615058e-4	5.381705544e-1	-5.272500000e-2	5.381706244e-1	4.557736312e-2	2.452543217e-1
+column 3 mass 1 v 3 e 0.5 substeps 1 ground last	-1.961998564e-9	5.259966278e-1	-5.272500000e-2	5.259966964e-1	4.753626693e-2	5.722820224e-1
+column 3 mass 1 v 3 e 0.5 substeps 4 ground first	9.365180089e-3	5.927330896e-1	-5.170312500e-2	4.214171153e-1	5.570984486e-3	0.000000000e0
+column 3 mass 1 v 3 e 0.5 substeps 4 ground last	5.029531557e-3	4.385881761e-1	-5.170312500e-2	3.385488942e-1	5.951219668e-3	1.197513423e-2
+column 3 mass 1 v 3 e 0.5 substeps 8 ground first	1.508024881e-2	5.568864822e-1	-5.153281250e-2	5.568898657e-1	9.484076714e-4	1.282361509e-2
+column 3 mass 1 v 3 e 0.5 substeps 8 ground last	1.276686569e-2	5.216534506e-1	-5.153281250e-2	5.216572117e-1	5.985314981e-4	1.282123067e-2
+column 3 mass 1 v 3 e 0.8 substeps 1 ground first	5.648896264e-3	1.346117167e0	-5.272500000e-2	7.541650092e-1	4.598708483e-2	2.452558896e-1
+column 3 mass 1 v 3 e 0.8 substeps 1 ground last	-1.961998564e-9	7.959172707e-1	-5.272500000e-2	5.518833263e-1	4.878285911e-2	5.886724194e-1
+column 3 mass 1 v 3 e 0.8 substeps 4 ground first	5.651569428e-2	1.275270752e0	-5.170312500e-2	1.060842806e0	2.029534634e-3	1.077756679e-2
+column 3 mass 1 v 3 e 0.8 substeps 4 ground last	3.212353900e-2	1.005557522e0	-5.170312500e-2	9.218307515e-1	1.628497546e-3	2.764828559e-2
+column 3 mass 1 v 3 e 0.8 substeps 8 ground first	6.113220943e-2	1.062818888e0	-5.153281250e-2	1.141998806e0	2.912027847e-4	1.088435555e-2
+column 3 mass 1 v 3 e 0.8 substeps 8 ground last	2.837501810e-2	7.215117348e-1	-5.153281250e-2	9.522807882e-1	1.276918442e-3	9.544174301e-3
+column 3 mass 3 v 1 e 0.3 substeps 1 ground first	1.496165714e-2	9.394733229e-1	-1.939166667e-2	9.394734957e-1	1.003894639e-1	4.091171128e-1
+column 3 mass 3 v 1 e 0.3 substeps 1 ground last	1.310726045e-2	9.522636900e-1	-1.939166667e-2	9.522638650e-1	1.038912859e-1	8.987982269e-1
+column 3 mass 3 v 1 e 0.3 substeps 4 ground first	4.695136639e-2	9.346686653e-1	-1.836979167e-2	9.346716543e-1	2.019637873e-2	4.371374134e-2
+column 3 mass 3 v 1 e 0.3 substeps 4 ground last	4.800111642e-2	9.487049201e-1	-1.836979167e-2	9.487079502e-1	2.056641712e-2	4.731931598e-2
+column 3 mass 3 v 1 e 0.3 substeps 8 ground first	5.240275433e-2	9.167603308e-1	-1.819947917e-2	9.167711228e-1	5.171057589e-3	1.123454243e-2
+column 3 mass 3 v 1 e 0.3 substeps 8 ground last	5.369344584e-2	9.259816162e-1	-1.819947917e-2	9.259939585e-1	5.373530984e-3	1.068128750e-2
+column 3 mass 3 v 1 e 0.5 substeps 1 ground first	3.635489073e-3	7.773011621e-1	-1.939166667e-2	7.773013047e-1	8.864856760e-2	4.091240722e-1
+column 3 mass 3 v 1 e 0.5 substeps 1 ground last	2.518832103e-3	8.067861075e-1	-1.939166667e-2	8.067862556e-1	9.358470136e-2	8.998234815e-1
+column 3 mass 3 v 1 e 0.5 substeps 4 ground first	3.396135008e-2	7.854193112e-1	-1.836979167e-2	7.854216464e-1	1.764475324e-2	4.686711122e-2
+column 3 mass 3 v 1 e 0.5 substeps 4 ground last	3.605874694e-2	8.147105678e-1	-1.836979167e-2	8.147132059e-1	1.828343692e-2	5.099490202e-2
+column 3 mass 3 v 1 e 0.5 substeps 8 ground first	3.864568588e-2	8.309423684e-1	-1.819947917e-2	8.309521856e-1	3.980051431e-3	0.000000000e0
+column 3 mass 3 v 1 e 0.5 substeps 8 ground last	4.152515986e-2	8.350695906e-1	-1.819947917e-2	8.350794197e-1	4.463981878e-3	1.110578185e-2
+column 3 mass 3 v 1 e 0.8 substeps 1 ground first	-1.362500490e-3	7.076853600e-1	-1.939166667e-2	4.747309831e-1	6.583197972e-2	4.091116917e-1
+column 3 mass 3 v 1 e 0.8 substeps 1 ground last	-1.961998564e-9	8.884240630e-1	-1.939166667e-2	5.175579518e-1	7.189954256e-2	9.016402038e-1
+column 3 mass 3 v 1 e 0.8 substeps 4 ground first	1.658576257e-2	6.892694492e-1	-1.836979167e-2	6.324771581e-1	1.210240896e-2	5.254014545e-2
+column 3 mass 3 v 1 e 0.8 substeps 4 ground last	1.660446889e-2	6.197626362e-1	-1.836979167e-2	6.197645137e-1	1.331188260e-2	2.152059182e-2
+column 3 mass 3 v 1 e 0.8 substeps 8 ground first	2.167474932e-2	6.748737427e-1	-1.819947917e-2	6.748820930e-1	4.711494330e-3	1.098863377e-2
+column 3 mass 3 v 1 e 0.8 substeps 8 ground last	2.157656313e-2	6.666006634e-1	-1.819947917e-2	6.666086746e-1	4.754072455e-3	1.109966658e-2
+column 3 mass 3 v 3 e 0.3 substeps 1 ground first	6.326380022e-2	1.407576854e0	-5.272500000e-2	1.407577113e0	1.342198644e-1	4.091180114e-1
+column 3 mass 3 v 3 e 0.3 substeps 1 ground last	6.026373856e-2	1.408418709e0	-5.272500000e-2	1.408418968e0	1.367980946e-1	8.987227858e-1
+column 3 mass 3 v 3 e 0.3 substeps 4 ground first	8.949704516e-2	1.327574089e0	-5.170312500e-2	1.327578116e0	2.501703355e-2	4.371374134e-2
+column 3 mass 3 v 3 e 0.3 substeps 4 ground last	9.099029327e-2	1.341855914e0	-5.170312500e-2	1.341859983e0	2.525712252e-2	2.230655656e-2
+column 3 mass 3 v 3 e 0.3 substeps 8 ground first	1.050843463e-1	1.364476485e0	-5.153281250e-2	1.364493747e0	1.121300356e-2	9.125217714e-3
+column 3 mass 3 v 3 e 0.3 substeps 8 ground last	1.048698816e-1	1.363443065e0	-5.153281250e-2	1.363460316e0	1.126665809e-2	1.068128750e-2
+column 3 mass 3 v 3 e 0.5 substeps 1 ground first	4.965079000e-2	1.292402985e0	-5.272500000e-2	1.292403222e0	1.260971666e-1	4.091286678e-1
+column 3 mass 3 v 3 e 0.5 substeps 1 ground last	4.599170165e-2	1.285866554e0	-5.272500000e-2	1.285866790e0	1.283459936e-1	8.997863750e-1
+column 3 mass 3 v 3 e 0.5 substeps 4 ground first	6.654844765e-2	1.135043353e0	-5.170312500e-2	1.135046810e0	2.249035993e-2	4.686711122e-2
+column 3 mass 3 v 3 e 0.5 substeps 4 ground last	7.077983189e-2	1.178684559e0	-5.170312500e-2	1.178688150e0	2.296756062e-2	1.213896452e-2
+column 3 mass 3 v 3 e 0.5 substeps 8 ground first	8.620221211e-2	1.225557229e0	-5.153281250e-2	1.225572850e0	9.694763803e-3	1.099057784e-2
+column 3 mass 3 v 3 e 0.5 substeps 8 ground last	8.728606216e-2	1.236245594e0	-5.153281250e-2	1.236261360e0	9.974473734e-3	1.067837697e-2
+column 3 mass 3 v 3 e 0.8 substeps 1 ground first	2.077224745e-2	1.008144302e0	-5.272500000e-2	1.008144487e0	1.038447508e-1	4.091041966e-1
+column 3 mass 3 v 3 e 0.8 substeps 1 ground last	1.923079812e-2	1.031729218e0	-5.272500000e-2	1.031729408e0	1.084747637e-1	9.016384002e-1
+column 3 mass 3 v 3 e 0.8 substeps 4 ground first	3.521652730e-2	8.672794149e-1	-5.170312500e-2	8.672822041e-1	1.697514995e-2	5.254014545e-2
+column 3 mass 3 v 3 e 0.8 substeps 4 ground last	3.607716922e-2	8.132697658e-1	-5.170312500e-2	8.132724118e-1	1.777508714e-2	2.151344325e-2
+column 3 mass 3 v 3 e 0.8 substeps 8 ground first	5.642232521e-2	9.520410964e-1	-5.153281250e-2	9.520537510e-1	5.664900662e-3	1.124797674e-2
+column 3 mass 3 v 3 e 0.8 substeps 8 ground last	5.674937334e-2	9.660770902e-1	-5.153281250e-2	9.660896797e-1	6.833838551e-3	1.109966719e-2
+column 3 mass 8 v 1 e 0.3 substeps 1 ground first	6.756450444e-2	1.589702569e0	-1.939166667e-2	1.589702912e0	2.327995808e-1	8.174900818e-1
+column 3 mass 8 v 1 e 0.3 substeps 1 ground last	6.619091355e-2	1.600864398e0	-1.939166667e-2	1.600864743e0	2.363280568e-1	1.719669485e0
+column 3 mass 8 v 1 e 0.3 substeps 4 ground first	1.333367339e-1	1.659715650e0	-1.836979167e-2	1.659721379e0	4.591207985e-2	5.989825062e-2
+column 3 mass 8 v 1 e 0.3 substeps 4 ground last	1.334593716e-1	1.662320361e0	-1.836979167e-2	1.662326099e0	4.615398030e-2	5.584836488e-2
+column 3 mass 8 v 1 e 0.3 substeps 8 ground first	1.417524258e-1	1.677342482e0	-1.819947917e-2	1.677365922e0	2.195277444e-2	2.517310830e-2
+column 3 mass 8 v 1 e 0.3 substeps 8 ground last	1.417158308e-1	1.677586262e0	-1.819947917e-2	1.677609705e0	2.200745124e-2	2.495351120e-2
+column 3 mass 8 v 1 e 0.5 substeps 1 ground first	5.177852675e-2	1.473406617e0	-1.939166667e-2	1.473406935e0	2.213729323e-1	8.184932253e-1
+column 3 mass 8 v 1 e 0.5 substeps 1 ground last	5.189688555e-2	1.518913168e0	-1.939166667e-2	1.495462554e0	2.260031258e-1	1.735359482e0
+column 3 mass 8 v 1 e 0.5 substeps 4 ground first	1.159157277e-1	1.547852464e0	-1.836979167e-2	1.547857807e0	4.308642850e-2	6.165059842e-2
+column 3 mass 8 v 1 e 0.5 substeps 4 ground last	1.177102205e-1	1.562589745e0	-1.836979167e-2	1.562595139e0	4.363565200e-2	5.743340725e-2
+column 3 mass 8 v 1 e 0.5 substeps 8 ground first	1.249330235e-1	1.574126012e0	-1.819947917e-2	1.574148026e0	2.056615572e-2	2.651001860e-2
+column 3 mass 8 v 1 e 0.5 substeps 8 ground last	1.267006689e-1	1.585505060e0	-1.819947917e-2	1.585527232e0	2.077311201e-2	2.424682901e-2
+column 3 mass 8 v 1 e 0.8 substeps 1 ground first	1.926327014e-2	1.202224706e0	-1.939166667e-2	1.202224965e0	1.941636036e-1	8.204489530e-1
+column 3 mass 8 v 1 e 0.8 substeps 1 ground last	2.416808787e-2	2.082963255e0	-1.939166667e-2	1.270953668e0	2.037662330e-1	1.763853371e0
+column 3 mass 8 v 1 e 0.8 substeps 4 ground first	8.050936086e-2	1.282326054e0	-1.836979167e-2	1.282330480e0	3.636027887e-2	6.900412518e-2
+column 3 mass 8 v 1 e 0.8 substeps 4 ground last	8.831371284e-2	1.351887063e0	-1.836979167e-2	1.351891730e0	3.832715002e-2	3.743815260e-2
+column 3 mass 8 v 1 e 0.8 substeps 8 ground first	9.077169178e-2	1.332412467e0	-1.819947917e-2	1.332431148e0	1.725392557e-2	2.783799025e-2
+column 3 mass 8 v 1 e 0.8 substeps 8 ground last	9.775234714e-2	1.389774130e0	-1.819947917e-2	1.389793600e0	1.817497747e-2	2.650500547e-2
+column 3 mass 8 v 3 e 0.3 substeps 1 ground first	1.762360070e-1	2.203606523e0	-5.272500000e-2	2.203606999e0	2.949260320e-1	4.024986150e-2
+column 3 mass 8 v 3 e 0.3 substeps 1 ground last	1.743038759e-1	2.207882706e0	-5.272500000e-2	2.207883182e0	2.977688915e-1	1.718933278e0
+column 3 mass 8 v 3 e 0.3 substeps 4 ground first	2.419392591e-1	2.233540818e0	-5.170312500e-2	2.233548527e0	6.056307926e-2	5.989813070e-2
+column 3 mass 8 v 3 e 0.3 substeps 4 ground last	2.418664587e-1	2.233375448e0	-5.170312500e-2	2.233383157e0	6.073550407e-2	5.586141580e-2
+column 3 mass 8 v 3 e 0.3 substeps 8 ground first	2.632374781e-1	2.273568972e0	-5.153281250e-2	2.273600360e0	2.974582866e-2	2.517310830e-2
+column 3 mass 8 v 3 e 0.3 substeps 8 ground last	2.632015020e-1	2.273134505e0	-5.153281250e-2	2.273165888e0	2.978473063e-2	2.495537409e-2
+column 3 mass 8 v 3 e 0.5 substeps 1 ground first	1.547924895e-1	2.099193568e0	-5.272500000e-2	2.099194021e0	2.843491072e-1	3.513168293e-2
+column 3 mass 8 v 3 e 0.5 substeps 1 ground last	1.533950220e-1	2.103009763e0	-5.272500000e-2	2.103010216e0	2.875489920e-1	1.741639241e0
+column 3 mass 8 v 3 e 0.5 substeps 4 ground first	2.124699299e-1	2.100633842e0	-5.170312500e-2	2.100641093e0	5.717636382e-2	6.165060158e-2
+column 3 mass 8 v 3 e 0.5 substeps 4 ground last	2.150194025e-1	2.112432714e0	-5.170312500e-2	2.112440005e0	5.765455715e-2	5.742449120e-2
+column 3 mass 8 v 3 e 0.5 substeps 8 ground first	2.395846530e-1	2.178500791e0	-5.153281250e-2	2.178530867e0	2.852189929e-2	2.645728245e-2
+column 3 mass 8 v 3 e 0.5 substeps 8 ground last	2.395281420e-1	2.177932516e0	-5.153281250e-2	2.177962584e0	2.855952360e-2	2.629217977e-2
+column 3 mass 8 v 3 e 0.8 substeps 1 ground first	1.132396192e-1	1.881025158e0	-5.272500000e-2	1.881025564e0	2.619376057e-1	2.598880670e-2
+column 3 mass 8 v 3 e 0.8 substeps 1 ground last	1.154449124e-1	2.323141951e0	-5.272500000e-2	1.904344635e0	2.673472204e-1	1.778247280e0
+column 3 mass 8 v 3 e 0.8 substeps 4 ground first	1.541895563e-1	1.788666547e0	-5.170312500e-2	1.788672722e0	4.919947091e-2	6.900449982e-2
+column 3 mass 8 v 3 e 0.8 substeps 4 ground last	1.651781039e-1	1.860136271e0	-5.170312500e-2	1.860142692e0	5.124010959e-2	3.743831728e-2
+column 3 mass 8 v 3 e 0.8 substeps 8 ground first	1.865124612e-1	1.943419259e0	-5.153281250e-2	1.943446091e0	2.548407442e-2	2.783799025e-2
+column 3 mass 8 v 3 e 0.8 substeps 8 ground last	1.951497469e-1	1.979670580e0	-5.153281250e-2	1.979697903e0	2.602830402e-2	2.646823942e-2
+rest one e 0 substeps 1	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest heavy on light e 0 substeps 1	2.912873626e-2	2.912873626e-2	0.000000000e0
+rest light on heavy e 0 substeps 1	3.410542205e-4	3.410542205e-4	0.000000000e0
+rest column of five e 0 substeps 1	3.720079156e-2	3.720079156e-2	3.267996648e-1
+rest pyramid, 1 kg on top mu 0.5 e 0 substeps 1	8.660254057e-1	8.949342015e-1	6.152679272e-2
+rest pyramid, 8 kg on top mu 0.5 e 0 substeps 1	8.660254195e-1	1.477373034e0	1.199138314e-1
+rest row of five mu 0.5 e 0 substeps 1	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.5 e 0 substeps 1	1.774301672e-2	2.120836957e-2	1.392988770e-1
+rest pyramid, 1 kg on top mu 0.8 e 0 substeps 1	8.660254060e-1	8.784742896e-1	3.872298693e-2
+rest pyramid, 8 kg on top mu 0.8 e 0 substeps 1	8.660254195e-1	1.956873154e0	1.784160188e-1
+rest row of five mu 0.8 e 0 substeps 1	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.8 e 0 substeps 1	1.551054831e-2	1.689771677e-2	1.478308485e-1
+rest one e 0 substeps 4	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest heavy on light e 0 substeps 4	1.797749859e-3	1.797749859e-3	0.000000000e0
+rest light on heavy e 0 substeps 4	2.131221417e-5	2.131221417e-5	0.000000000e0
+rest column of five e 0 substeps 4	2.234714826e-3	2.234714826e-3	1.109116777e-2
+rest pyramid, 1 kg on top mu 0.5 e 0 substeps 4	9.703048492e-2	1.641936691e-1	1.487413074e-2
+rest pyramid, 8 kg on top mu 0.5 e 0 substeps 4	8.660254195e-1	8.661185239e-1	1.298619295e-2
+rest row of five mu 0.5 e 0 substeps 4	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.5 e 0 substeps 4	1.061725948e-3	1.286223058e-3	2.814349012e-2
+rest pyramid, 1 kg on top mu 0.8 e 0 substeps 4	9.702525494e-2	1.641866948e-1	1.487293766e-2
+rest pyramid, 8 kg on top mu 0.8 e 0 substeps 4	8.660254195e-1	8.661417551e-1	3.863902367e-2
+rest row of five mu 0.8 e 0 substeps 4	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.8 e 0 substeps 4	9.539700086e-4	1.041910899e-3	2.273515441e-2
+rest one e 0 substeps 8	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest heavy on light e 0 substeps 8	4.494662040e-4	4.494662040e-4	0.000000000e0
+rest light on heavy e 0 substeps 8	5.341885785e-6	5.341885786e-6	0.000000000e0
+rest column of five e 0 substeps 8	5.587018437e-4	5.587018437e-4	1.319348917e-2
+rest pyramid, 1 kg on top mu 0.5 e 0 substeps 8	3.653327066e-3	6.596433406e-3	0.000000000e0
+rest pyramid, 8 kg on top mu 0.5 e 0 substeps 8	4.491949175e-1	4.493178911e-1	8.756975240e-2
+rest row of five mu 0.5 e 0 substeps 8	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.5 e 0 substeps 8	2.629953204e-4	2.973715565e-4	1.407871040e-2
+rest pyramid, 1 kg on top mu 0.8 e 0 substeps 8	3.653327066e-3	6.596433406e-3	0.000000000e0
+rest pyramid, 8 kg on top mu 0.8 e 0 substeps 8	4.491949175e-1	4.493178911e-1	8.756975240e-2
+rest row of five mu 0.8 e 0 substeps 8	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.8 e 0 substeps 8	2.383037550e-4	2.603032708e-4	1.140219156e-2
+rest one e 0.3 substeps 1	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest heavy on light e 0.3 substeps 1	2.765980227e-2	2.765980227e-2	0.000000000e0
+rest light on heavy e 0.3 substeps 1	3.410542205e-4	3.410542205e-4	0.000000000e0
+rest column of five e 0.3 substeps 1	3.720079156e-2	3.720079156e-2	3.268271455e-1
+rest pyramid, 1 kg on top mu 0.5 e 0.3 substeps 1	8.660254057e-1	8.979616846e-1	6.319401480e-2
+rest pyramid, 8 kg on top mu 0.5 e 0.3 substeps 1	8.660254195e-1	2.433635047e0	2.343221923e-1
+rest row of five mu 0.5 e 0.3 substeps 1	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.5 e 0.3 substeps 1	1.774301672e-2	2.120836957e-2	1.392988770e-1
+rest pyramid, 1 kg on top mu 0.8 e 0.3 substeps 1	8.660254057e-1	8.798474589e-1	4.746810428e-2
+rest pyramid, 8 kg on top mu 0.8 e 0.3 substeps 1	8.660254195e-1	2.699787554e0	2.693658298e-1
+rest row of five mu 0.8 e 0.3 substeps 1	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.8 e 0.3 substeps 1	1.551054831e-2	1.689771677e-2	1.478308485e-1
+rest one e 0.3 substeps 4	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest heavy on light e 0.3 substeps 4	1.703981805e-3	1.703981805e-3	0.000000000e0
+rest light on heavy e 0.3 substeps 4	2.131221417e-5	2.131221417e-5	0.000000000e0
+rest column of five e 0.3 substeps 4	2.234714826e-3	2.234714826e-3	1.259260462e-2
+rest pyramid, 1 kg on top mu 0.5 e 0.3 substeps 4	9.703048492e-2	1.641936691e-1	1.487413074e-2
+rest pyramid, 8 kg on top mu 0.5 e 0.3 substeps 4	8.660254195e-1	8.661146902e-1	8.152547581e-2
+rest row of five mu 0.5 e 0.3 substeps 4	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.5 e 0.3 substeps 4	1.061725948e-3	1.286223058e-3	2.814349012e-2
+rest pyramid, 1 kg on top mu 0.8 e 0.3 substeps 4	9.702525494e-2	1.641866948e-1	1.487293766e-2
+rest pyramid, 8 kg on top mu 0.8 e 0.3 substeps 4	8.660254195e-1	8.661145017e-1	7.994600836e-2
+rest row of five mu 0.8 e 0.3 substeps 4	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.8 e 0.3 substeps 4	9.539700086e-4	1.041910899e-3	2.273515441e-2
+rest one e 0.3 substeps 8	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest heavy on light e 0.3 substeps 8	4.260227604e-4	4.260227604e-4	0.000000000e0
+rest light on heavy e 0.3 substeps 8	5.341885785e-6	5.341885786e-6	0.000000000e0
+rest column of five e 0.3 substeps 8	5.587018437e-4	5.587018437e-4	1.319238529e-2
+rest pyramid, 1 kg on top mu 0.5 e 0.3 substeps 8	3.653327066e-3	6.596433406e-3	0.000000000e0
+rest pyramid, 8 kg on top mu 0.5 e 0.3 substeps 8	4.319243289e-1	4.320437733e-1	8.040453283e-2
+rest row of five mu 0.5 e 0.3 substeps 8	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.5 e 0.3 substeps 8	2.629953204e-4	2.973715565e-4	1.407871040e-2
+rest pyramid, 1 kg on top mu 0.8 e 0.3 substeps 8	3.653327066e-3	6.596433406e-3	0.000000000e0
+rest pyramid, 8 kg on top mu 0.8 e 0.3 substeps 8	4.313543317e-1	4.314701077e-1	7.810378614e-2
+rest row of five mu 0.8 e 0.3 substeps 8	1.962000007e-9	1.961865875e-9	0.000000000e0
+rest leaning mu 0.8 e 0.3 substeps 8	2.383037550e-4	2.603032708e-4	1.140219156e-2
+aslant mu 0.2 e 0 down 1 along 0.5 gap 0.001 per frame 1	1.423832548e-1
+aslant mu 0.2 e 0 down 1 along 0.5 gap 0.001 per frame 4	1.423491910e-1
+aslant mu 0.2 e 0 down 1 along 0.5 gap 0.001 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0 down 1 along 0.5 gap 0.007 per frame 1	1.428571429e-1
+aslant mu 0.2 e 0 down 1 along 0.5 gap 0.007 per frame 4	1.428571429e-1
+aslant mu 0.2 e 0 down 1 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0 down 1 along 2 gap 0.001 per frame 1	2.000001354e-1
+aslant mu 0.2 e 0 down 1 along 2 gap 0.001 per frame 4	2.000017510e-1
+aslant mu 0.2 e 0 down 1 along 2 gap 0.001 per frame 8	2.000047919e-1
+aslant mu 0.2 e 0 down 1 along 2 gap 0.007 per frame 1	2.000000835e-1
+aslant mu 0.2 e 0 down 1 along 2 gap 0.007 per frame 4	2.000000000e-1
+aslant mu 0.2 e 0 down 1 along 2 gap 0.007 per frame 8	2.000000000e-1
+aslant mu 0.2 e 0 down 1 along 5 gap 0.001 per frame 1	2.000001354e-1
+aslant mu 0.2 e 0 down 1 along 5 gap 0.001 per frame 4	2.000017510e-1
+aslant mu 0.2 e 0 down 1 along 5 gap 0.001 per frame 8	2.000047919e-1
+aslant mu 0.2 e 0 down 1 along 5 gap 0.007 per frame 1	2.000000835e-1
+aslant mu 0.2 e 0 down 1 along 5 gap 0.007 per frame 4	2.000000000e-1
+aslant mu 0.2 e 0 down 1 along 5 gap 0.007 per frame 8	2.000000000e-1
+aslant mu 0.2 e 0 down 3 along 0.5 gap 0.001 per frame 1	1.423832426e-1
+aslant mu 0.2 e 0 down 3 along 0.5 gap 0.001 per frame 4	1.423491421e-1
+aslant mu 0.2 e 0 down 3 along 0.5 gap 0.001 per frame 8	1.423473831e-1
+aslant mu 0.2 e 0 down 3 along 0.5 gap 0.007 per frame 1	1.393231045e-1
+aslant mu 0.2 e 0 down 3 along 0.5 gap 0.007 per frame 4	1.392880206e-1
+aslant mu 0.2 e 0 down 3 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0 down 3 along 2 gap 0.001 per frame 1	5.714285714e-1
+aslant mu 0.2 e 0 down 3 along 2 gap 0.001 per frame 4	5.714285714e-1
+aslant mu 0.2 e 0 down 3 along 2 gap 0.001 per frame 8	5.714285714e-1
+aslant mu 0.2 e 0 down 3 along 2 gap 0.007 per frame 1	5.714285714e-1
+aslant mu 0.2 e 0 down 3 along 2 gap 0.007 per frame 4	5.714285714e-1
+aslant mu 0.2 e 0 down 3 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.2 e 0 down 3 along 5 gap 0.001 per frame 1	6.000004234e-1
+aslant mu 0.2 e 0 down 3 along 5 gap 0.001 per frame 4	6.000063589e-1
+aslant mu 0.2 e 0 down 3 along 5 gap 0.001 per frame 8	6.000232222e-1
+aslant mu 0.2 e 0 down 3 along 5 gap 0.007 per frame 1	6.000003715e-1
+aslant mu 0.2 e 0 down 3 along 5 gap 0.007 per frame 4	6.000030412e-1
+aslant mu 0.2 e 0 down 3 along 5 gap 0.007 per frame 8	6.000000000e-1
+aslant mu 0.2 e 0.3 down 1 along 0.5 gap 0.001 per frame 1	1.398331380e-1
+aslant mu 0.2 e 0.3 down 1 along 0.5 gap 0.001 per frame 4	1.417114501e-1
+aslant mu 0.2 e 0.3 down 1 along 0.5 gap 0.001 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0.3 down 1 along 0.5 gap 0.007 per frame 1	1.428571429e-1
+aslant mu 0.2 e 0.3 down 1 along 0.5 gap 0.007 per frame 4	1.428571429e-1
+aslant mu 0.2 e 0.3 down 1 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0.3 down 1 along 2 gap 0.001 per frame 1	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 2 gap 0.001 per frame 4	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 2 gap 0.001 per frame 8	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 2 gap 0.007 per frame 1	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 2 gap 0.007 per frame 4	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 2 gap 0.007 per frame 8	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 5 gap 0.001 per frame 1	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 5 gap 0.001 per frame 4	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 5 gap 0.001 per frame 8	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 5 gap 0.007 per frame 1	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 5 gap 0.007 per frame 4	2.600000000e-1
+aslant mu 0.2 e 0.3 down 1 along 5 gap 0.007 per frame 8	2.600000000e-1
+aslant mu 0.2 e 0.3 down 3 along 0.5 gap 0.001 per frame 1	1.347328920e-1
+aslant mu 0.2 e 0.3 down 3 along 0.5 gap 0.001 per frame 4	1.404359191e-1
+aslant mu 0.2 e 0.3 down 3 along 0.5 gap 0.001 per frame 8	1.413907557e-1
+aslant mu 0.2 e 0.3 down 3 along 0.5 gap 0.007 per frame 1	1.316727539e-1
+aslant mu 0.2 e 0.3 down 3 along 0.5 gap 0.007 per frame 4	1.373747977e-1
+aslant mu 0.2 e 0.3 down 3 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0.3 down 3 along 2 gap 0.001 per frame 1	5.412603108e-1
+aslant mu 0.2 e 0.3 down 3 along 2 gap 0.001 per frame 4	5.714285714e-1
+aslant mu 0.2 e 0.3 down 3 along 2 gap 0.001 per frame 8	5.714285714e-1
+aslant mu 0.2 e 0.3 down 3 along 2 gap 0.007 per frame 1	5.714285714e-1
+aslant mu 0.2 e 0.3 down 3 along 2 gap 0.007 per frame 4	5.714285714e-1
+aslant mu 0.2 e 0.3 down 3 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.2 e 0.3 down 3 along 5 gap 0.001 per frame 1	7.800000000e-1
+aslant mu 0.2 e 0.3 down 3 along 5 gap 0.001 per frame 4	7.800000000e-1
+aslant mu 0.2 e 0.3 down 3 along 5 gap 0.001 per frame 8	7.800000000e-1
+aslant mu 0.2 e 0.3 down 3 along 5 gap 0.007 per frame 1	7.800000000e-1
+aslant mu 0.2 e 0.3 down 3 along 5 gap 0.007 per frame 4	7.800000000e-1
+aslant mu 0.2 e 0.3 down 3 along 5 gap 0.007 per frame 8	7.800000000e-1
+aslant mu 0.2 e 0.8 down 1 along 0.5 gap 0.001 per frame 1	1.355829432e-1
+aslant mu 0.2 e 0.8 down 1 along 0.5 gap 0.001 per frame 4	1.406485484e-1
+aslant mu 0.2 e 0.8 down 1 along 0.5 gap 0.001 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0.8 down 1 along 0.5 gap 0.007 per frame 1	1.428571429e-1
+aslant mu 0.2 e 0.8 down 1 along 0.5 gap 0.007 per frame 4	1.428571429e-1
+aslant mu 0.2 e 0.8 down 1 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0.8 down 1 along 2 gap 0.001 per frame 1	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 2 gap 0.001 per frame 4	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 2 gap 0.001 per frame 8	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 2 gap 0.007 per frame 1	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 2 gap 0.007 per frame 4	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 2 gap 0.007 per frame 8	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 5 gap 0.001 per frame 1	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 5 gap 0.001 per frame 4	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 5 gap 0.001 per frame 8	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 5 gap 0.007 per frame 1	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 5 gap 0.007 per frame 4	3.600000000e-1
+aslant mu 0.2 e 0.8 down 1 along 5 gap 0.007 per frame 8	3.600000000e-1
+aslant mu 0.2 e 0.8 down 3 along 0.5 gap 0.001 per frame 1	1.219823076e-1
+aslant mu 0.2 e 0.8 down 3 along 0.5 gap 0.001 per frame 4	1.372472142e-1
+aslant mu 0.2 e 0.8 down 3 along 0.5 gap 0.001 per frame 8	1.397963768e-1
+aslant mu 0.2 e 0.8 down 3 along 0.5 gap 0.007 per frame 1	1.189221695e-1
+aslant mu 0.2 e 0.8 down 3 along 0.5 gap 0.007 per frame 4	1.341860928e-1
+aslant mu 0.2 e 0.8 down 3 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.2 e 0.8 down 3 along 2 gap 0.001 per frame 1	4.905275036e-1
+aslant mu 0.2 e 0.8 down 3 along 2 gap 0.001 per frame 4	5.714285714e-1
+aslant mu 0.2 e 0.8 down 3 along 2 gap 0.001 per frame 8	5.714285714e-1
+aslant mu 0.2 e 0.8 down 3 along 2 gap 0.007 per frame 1	5.714285714e-1
+aslant mu 0.2 e 0.8 down 3 along 2 gap 0.007 per frame 4	5.714285714e-1
+aslant mu 0.2 e 0.8 down 3 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.2 e 0.8 down 3 along 5 gap 0.001 per frame 1	1.080000000e0
+aslant mu 0.2 e 0.8 down 3 along 5 gap 0.001 per frame 4	1.080000000e0
+aslant mu 0.2 e 0.8 down 3 along 5 gap 0.001 per frame 8	1.080000000e0
+aslant mu 0.2 e 0.8 down 3 along 5 gap 0.007 per frame 1	1.080000000e0
+aslant mu 0.2 e 0.8 down 3 along 5 gap 0.007 per frame 4	1.080000000e0
+aslant mu 0.2 e 0.8 down 3 along 5 gap 0.007 per frame 8	1.080000000e0
+aslant mu 0.5 e 0 down 1 along 0.5 gap 0.001 per frame 1	1.423832548e-1
+aslant mu 0.5 e 0 down 1 along 0.5 gap 0.001 per frame 4	1.423491910e-1
+aslant mu 0.5 e 0 down 1 along 0.5 gap 0.001 per frame 8	1.423474810e-1
+aslant mu 0.5 e 0 down 1 along 0.5 gap 0.007 per frame 1	1.393231168e-1
+aslant mu 0.5 e 0 down 1 along 0.5 gap 0.007 per frame 4	1.428571429e-1
+aslant mu 0.5 e 0 down 1 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.5 e 0 down 1 along 2 gap 0.001 per frame 1	5.000003384e-1
+aslant mu 0.5 e 0 down 1 along 2 gap 0.001 per frame 4	5.000043775e-1
+aslant mu 0.5 e 0 down 1 along 2 gap 0.001 per frame 8	5.000119797e-1
+aslant mu 0.5 e 0 down 1 along 2 gap 0.007 per frame 1	5.000002088e-1
+aslant mu 0.5 e 0 down 1 along 2 gap 0.007 per frame 4	5.000000000e-1
+aslant mu 0.5 e 0 down 1 along 2 gap 0.007 per frame 8	5.000000000e-1
+aslant mu 0.5 e 0 down 1 along 5 gap 0.001 per frame 1	5.000003384e-1
+aslant mu 0.5 e 0 down 1 along 5 gap 0.001 per frame 4	5.000043775e-1
+aslant mu 0.5 e 0 down 1 along 5 gap 0.001 per frame 8	5.000119797e-1
+aslant mu 0.5 e 0 down 1 along 5 gap 0.007 per frame 1	5.000002088e-1
+aslant mu 0.5 e 0 down 1 along 5 gap 0.007 per frame 4	5.000000000e-1
+aslant mu 0.5 e 0 down 1 along 5 gap 0.007 per frame 8	5.000000000e-1
+aslant mu 0.5 e 0 down 3 along 0.5 gap 0.001 per frame 1	1.423832426e-1
+aslant mu 0.5 e 0 down 3 along 0.5 gap 0.001 per frame 4	1.423491421e-1
+aslant mu 0.5 e 0 down 3 along 0.5 gap 0.001 per frame 8	1.423473831e-1
+aslant mu 0.5 e 0 down 3 along 0.5 gap 0.007 per frame 1	1.393231045e-1
+aslant mu 0.5 e 0 down 3 along 0.5 gap 0.007 per frame 4	1.392880206e-1
+aslant mu 0.5 e 0 down 3 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.5 e 0 down 3 along 2 gap 0.001 per frame 1	5.714285714e-1
+aslant mu 0.5 e 0 down 3 along 2 gap 0.001 per frame 4	5.695327721e-1
+aslant mu 0.5 e 0 down 3 along 2 gap 0.001 per frame 8	5.694235929e-1
+aslant mu 0.5 e 0 down 3 along 2 gap 0.007 per frame 1	5.595241302e-1
+aslant mu 0.5 e 0 down 3 along 2 gap 0.007 per frame 4	5.572923521e-1
+aslant mu 0.5 e 0 down 3 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0 down 3 along 5 gap 0.001 per frame 1	1.428571429e0
+aslant mu 0.5 e 0 down 3 along 5 gap 0.001 per frame 4	1.428571429e0
+aslant mu 0.5 e 0 down 3 along 5 gap 0.001 per frame 8	1.428571429e0
+aslant mu 0.5 e 0 down 3 along 5 gap 0.007 per frame 1	1.428571429e0
+aslant mu 0.5 e 0 down 3 along 5 gap 0.007 per frame 4	1.428571429e0
+aslant mu 0.5 e 0 down 3 along 5 gap 0.007 per frame 8	1.428571429e0
+aslant mu 0.5 e 0.3 down 1 along 0.5 gap 0.001 per frame 1	1.398331380e-1
+aslant mu 0.5 e 0.3 down 1 along 0.5 gap 0.001 per frame 4	1.417114501e-1
+aslant mu 0.5 e 0.3 down 1 along 0.5 gap 0.001 per frame 8	1.420286052e-1
+aslant mu 0.5 e 0.3 down 1 along 0.5 gap 0.007 per frame 1	1.367729999e-1
+aslant mu 0.5 e 0.3 down 1 along 0.5 gap 0.007 per frame 4	1.428571429e-1
+aslant mu 0.5 e 0.3 down 1 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.5 e 0.3 down 1 along 2 gap 0.001 per frame 1	5.714285714e-1
+aslant mu 0.5 e 0.3 down 1 along 2 gap 0.001 per frame 4	5.714285714e-1
+aslant mu 0.5 e 0.3 down 1 along 2 gap 0.001 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0.3 down 1 along 2 gap 0.007 per frame 1	5.714285714e-1
+aslant mu 0.5 e 0.3 down 1 along 2 gap 0.007 per frame 4	5.714285714e-1
+aslant mu 0.5 e 0.3 down 1 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0.3 down 1 along 5 gap 0.001 per frame 1	6.500000000e-1
+aslant mu 0.5 e 0.3 down 1 along 5 gap 0.001 per frame 4	6.500000000e-1
+aslant mu 0.5 e 0.3 down 1 along 5 gap 0.001 per frame 8	6.500000000e-1
+aslant mu 0.5 e 0.3 down 1 along 5 gap 0.007 per frame 1	6.500000000e-1
+aslant mu 0.5 e 0.3 down 1 along 5 gap 0.007 per frame 4	6.500000000e-1
+aslant mu 0.5 e 0.3 down 1 along 5 gap 0.007 per frame 8	6.500000000e-1
+aslant mu 0.5 e 0.3 down 3 along 0.5 gap 0.001 per frame 1	1.347328920e-1
+aslant mu 0.5 e 0.3 down 3 along 0.5 gap 0.001 per frame 4	1.404359191e-1
+aslant mu 0.5 e 0.3 down 3 along 0.5 gap 0.001 per frame 8	1.413907557e-1
+aslant mu 0.5 e 0.3 down 3 along 0.5 gap 0.007 per frame 1	1.316727539e-1
+aslant mu 0.5 e 0.3 down 3 along 0.5 gap 0.007 per frame 4	1.373747977e-1
+aslant mu 0.5 e 0.3 down 3 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.5 e 0.3 down 3 along 2 gap 0.001 per frame 1	5.412603108e-1
+aslant mu 0.5 e 0.3 down 3 along 2 gap 0.001 per frame 4	5.618824215e-1
+aslant mu 0.5 e 0.3 down 3 along 2 gap 0.001 per frame 8	5.655974012e-1
+aslant mu 0.5 e 0.3 down 3 along 2 gap 0.007 per frame 1	5.290844458e-1
+aslant mu 0.5 e 0.3 down 3 along 2 gap 0.007 per frame 4	5.496420014e-1
+aslant mu 0.5 e 0.3 down 3 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0.3 down 3 along 5 gap 0.001 per frame 1	1.384648731e0
+aslant mu 0.5 e 0.3 down 3 along 5 gap 0.001 per frame 4	1.428571429e0
+aslant mu 0.5 e 0.3 down 3 along 5 gap 0.001 per frame 8	1.428571429e0
+aslant mu 0.5 e 0.3 down 3 along 5 gap 0.007 per frame 1	1.428571429e0
+aslant mu 0.5 e 0.3 down 3 along 5 gap 0.007 per frame 4	1.428571429e0
+aslant mu 0.5 e 0.3 down 3 along 5 gap 0.007 per frame 8	1.428571429e0
+aslant mu 0.5 e 0.8 down 1 along 0.5 gap 0.001 per frame 1	1.355829432e-1
+aslant mu 0.5 e 0.8 down 1 along 0.5 gap 0.001 per frame 4	1.406485484e-1
+aslant mu 0.5 e 0.8 down 1 along 0.5 gap 0.001 per frame 8	1.414971456e-1
+aslant mu 0.5 e 0.8 down 1 along 0.5 gap 0.007 per frame 1	1.325228051e-1
+aslant mu 0.5 e 0.8 down 1 along 0.5 gap 0.007 per frame 4	1.428571429e-1
+aslant mu 0.5 e 0.8 down 1 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.5 e 0.8 down 1 along 2 gap 0.001 per frame 1	5.714285714e-1
+aslant mu 0.5 e 0.8 down 1 along 2 gap 0.001 per frame 4	5.714285714e-1
+aslant mu 0.5 e 0.8 down 1 along 2 gap 0.001 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0.8 down 1 along 2 gap 0.007 per frame 1	5.714285714e-1
+aslant mu 0.5 e 0.8 down 1 along 2 gap 0.007 per frame 4	5.714285714e-1
+aslant mu 0.5 e 0.8 down 1 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0.8 down 1 along 5 gap 0.001 per frame 1	9.000000000e-1
+aslant mu 0.5 e 0.8 down 1 along 5 gap 0.001 per frame 4	9.000000000e-1
+aslant mu 0.5 e 0.8 down 1 along 5 gap 0.001 per frame 8	9.000000000e-1
+aslant mu 0.5 e 0.8 down 1 along 5 gap 0.007 per frame 1	9.000000000e-1
+aslant mu 0.5 e 0.8 down 1 along 5 gap 0.007 per frame 4	9.000000000e-1
+aslant mu 0.5 e 0.8 down 1 along 5 gap 0.007 per frame 8	9.000000000e-1
+aslant mu 0.5 e 0.8 down 3 along 0.5 gap 0.001 per frame 1	1.219823076e-1
+aslant mu 0.5 e 0.8 down 3 along 0.5 gap 0.001 per frame 4	1.372472142e-1
+aslant mu 0.5 e 0.8 down 3 along 0.5 gap 0.001 per frame 8	1.397963768e-1
+aslant mu 0.5 e 0.8 down 3 along 0.5 gap 0.007 per frame 1	1.189221695e-1
+aslant mu 0.5 e 0.8 down 3 along 0.5 gap 0.007 per frame 4	1.341860928e-1
+aslant mu 0.5 e 0.8 down 3 along 0.5 gap 0.007 per frame 8	1.428571429e-1
+aslant mu 0.5 e 0.8 down 3 along 2 gap 0.001 per frame 1	4.905275036e-1
+aslant mu 0.5 e 0.8 down 3 along 2 gap 0.001 per frame 4	5.491318371e-1
+aslant mu 0.5 e 0.8 down 3 along 2 gap 0.001 per frame 8	5.592204151e-1
+aslant mu 0.5 e 0.8 down 3 along 2 gap 0.007 per frame 1	4.783516386e-1
+aslant mu 0.5 e 0.8 down 3 along 2 gap 0.007 per frame 4	5.368914170e-1
+aslant mu 0.5 e 0.8 down 3 along 2 gap 0.007 per frame 8	5.714285714e-1
+aslant mu 0.5 e 0.8 down 3 along 5 gap 0.001 per frame 1	1.261462309e0
+aslant mu 0.5 e 0.8 down 3 along 5 gap 0.001 per frame 4	1.428571429e0
+aslant mu 0.5 e 0.8 down 3 along 5 gap 0.001 per frame 8	1.428571429e0
+aslant mu 0.5 e 0.8 down 3 along 5 gap 0.007 per frame 1	1.428571429e0
+aslant mu 0.5 e 0.8 down 3 along 5 gap 0.007 per frame 4	1.428571429e0
+aslant mu 0.5 e 0.8 down 3 along 5 gap 0.007 per frame 8	1.428571429e0
+bits box e 0 substeps 1	d6eeabd11eb06feb5d8cb875e7a5c0f0a1de2b86d9dc24843c3f9337c2c3e219
+bits box e 0 substeps 4	5a9b70c57e63fe353a4cb224dcfe5c7f794a21c128b7cd4b1075179d5d97e372
+bits box e 0 substeps 8	1b9aff707a191d30731005b5c1d9d4653a792401a0c501e269f3a3ae084aadf5
+bits box e 0.3 substeps 1	c1e48d3e86714aeb933b2a597c0adf0b34e28f4dca63b5a3656c3ca865aee2b8
+bits box e 0.3 substeps 4	d05f317bcb1be2f57bcdec6ddb07a8a3e148f4a6dbe5108898a5147cf53887a1
+bits box e 0.3 substeps 8	7c4b2d031c05b3b146933dd498afb18d44951b6ce877daee88cbf10e4330d9b7
+bits box on a slope e 0 substeps 1	3946ca40a60a812e96088f3879491393d1fd7625111422618c88a86d93508c56
+bits box on a slope e 0 substeps 4	658927ea9b584222fcb65815ebef162ae6eb91e67af3c1c4b1c7993a6a450d01
+bits box on a slope e 0 substeps 8	bdd687b0dd9e26f0a45834ac8500737c598cd655082fd16759255429a493129d
+bits box on a slope e 0.3 substeps 1	a15ebe507ecae3a611b4031c4f1f993cd64d7f97159870be624222aebc43dac3
+bits box on a slope e 0.3 substeps 4	edad7ea08153248bff5df19c27e1c18981e69b419fdd9b90888ab0bc016cc614
+bits box on a slope e 0.3 substeps 8	4f6ff06ac2cf31d11ac261cd00657da528f76498e22840000b69fcd143ee1222
+bits three boxes e 0 substeps 1	c2e893fec01f353aa634efc567709ff57b27cebc7eca334c93e60083ad5578b9
+bits three boxes e 0 substeps 4	3a3b017ce392535c88fe8417a423050e2d21eebfe6fcbe39f72ce8627d855599
+bits three boxes e 0 substeps 8	c807d670687962b09a64f8d34c688dee8f8aba04023c04524c681a297d4f1724
+bits three boxes e 0.3 substeps 1	4bdefc271c99025c111c06a8825653da9652a3bcebd3c0b9d1032f1a50b00757
+bits three boxes e 0.3 substeps 4	4ed6c96b6cec3e224efc2a0d9c7a7d731c92494f87931efefce7fdffd15c88ab
+bits three boxes e 0.3 substeps 8	b885789c18ddfbccb2395e8e32a934f7f16736d75b6cc1a6f694d277618562e3
+bits ball on a box e 0 substeps 1	8a06103969f9f3e17ca0c944a6638dabee96737c38567c6a693ff77fb30fddfc
+bits ball on a box e 0 substeps 4	15e3c9e1812a641db7fc1b15c0cf7607a68be576b2ba8f5bc6097e279eaba5b4
+bits ball on a box e 0 substeps 8	e72120693bc2d8e68f4101dfbf6b7426230ee924fa5fb82a13d81bb1956b9ccb
+bits ball on a box e 0.3 substeps 1	3fae095643aded31785386fbbfbfb5de99ffd10e05ec2d71a38c67edba8e6ce0
+bits ball on a box e 0.3 substeps 4	0d4bed981ca7c90c2f5f2871cd6728d19fcf8292cec183c48ef8d24642769ebf
+bits ball on a box e 0.3 substeps 8	c2538b14141471d03fca8ce5cb0151fd8f81738258ca7d563ff450859b6d7208
+bits heavy ball falling on a ball on a box e 0 substeps 1	d97869e901799e1462621280a2b190853a512194c93acd1ff2c92c32abd7e4a2
+bits heavy ball falling on a ball on a box e 0 substeps 4	0deebc2a1c523c86fdcb0ec132da10bdb86a97d67537a4351bd04181f01aa718
+bits heavy ball falling on a ball on a box e 0 substeps 8	857a2366c4d93ff5ad737b26a4f778eba885a069dcfe5d72724ef776d912161d
+bits heavy ball falling on a ball on a box e 0.3 substeps 1	5cf5ca93f3b67dc7047ca067f53bc9bc21bf5052c243b5dcd784da9e360742c3
+bits heavy ball falling on a ball on a box e 0.3 substeps 4	1c3fd29a6a0ffe63c6daba5053c20385e8c2844138a3a131b63da73b303ac07c
+bits heavy ball falling on a ball on a box e 0.3 substeps 8	1c0aa48b2384d77eef24bae4c22ac70970e8239a95c888cee45244571d18dba5
+bits heavy ball falling on a ball with a field e 0 substeps 1	494e7d5bf7eb18063e7b4902bd4345fa8525dfa635acfcd008b3da46343cb4ee
+bits heavy ball falling on a ball with a field e 0 substeps 4	f936abcc78581765b9c4465fb0f6d3918d40ed5fdb318d94803295db92a9917a
+bits heavy ball falling on a ball with a field e 0 substeps 8	c6ecd7b519cd3939a96acb5f6a54319f78c5e95325610d9c60ee58988da35958
+bits heavy ball falling on a ball with a field e 0.3 substeps 1	e2c169e298fb00f52a39e640c1bb43f0f86ae6b64bb3e0fd6d600b795fa85a96
+bits heavy ball falling on a ball with a field e 0.3 substeps 4	58d2f386ba78190720f7f41bcaaf5b72af182f55636abcfa001955127b270860
+bits heavy ball falling on a ball with a field e 0.3 substeps 8	f48efec7c43a22b5f8d87a1154654e4e805519827ce69e55bc5793104d322af9
+bits body without a radius e 0 substeps 1	f680124ee801c25f9a921bb1de705e97b570a8d8422986667349cdbb4009e49a
+bits body without a radius e 0 substeps 4	f680124ee801c25f9a921bb1de705e97b570a8d8422986667349cdbb4009e49a
+bits body without a radius e 0 substeps 8	f680124ee801c25f9a921bb1de705e97b570a8d8422986667349cdbb4009e49a
+bits body without a radius e 0.3 substeps 1	f680124ee801c25f9a921bb1de705e97b570a8d8422986667349cdbb4009e49a
+bits body without a radius e 0.3 substeps 4	f680124ee801c25f9a921bb1de705e97b570a8d8422986667349cdbb4009e49a
+bits body without a radius e 0.3 substeps 8	f680124ee801c25f9a921bb1de705e97b570a8d8422986667349cdbb4009e49a
