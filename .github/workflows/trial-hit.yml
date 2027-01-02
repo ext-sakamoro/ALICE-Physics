@@ -1,0 +1,22 @@
+name: Trial, hit through touching balls
+on:
+  push:
+    branches: ['wip/20270102-hit-through-touching-balls']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  print:
+    name: Print the hits
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: the library is the one on main
+        run: |
+          git fetch -q --depth=1 origin 2ba3e8c368066041b472a62047d34a93eab14657
+          git diff --stat 2ba3e8c368066041b472a62047d34a93eab14657 HEAD -- src crates Cargo.toml Cargo.lock | tee changed.txt
+          [ ! -s changed.txt ]
+      - run: cargo test --release --test trial_hit_through_touching_balls -- --nocapture
