@@ -946,6 +946,8 @@ fn a_contact_found_by_halving_is_counted() {
         .with_participant_mut::<SplitBlockParticipant, _>(0, |b| b.searched_by_halving())
         .expect("the block");
     println!("the block in a world: {told} by halving");
+    let asked = crate::binding_api::split_block_searches(&world, 0);
+    assert_eq!(asked, Some([0.0, told as f64]), "as a page reads it");
     assert!(told > 100);
 }
 

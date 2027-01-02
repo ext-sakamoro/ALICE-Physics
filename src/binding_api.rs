@@ -3225,6 +3225,16 @@ pub(crate) fn split_block_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 
     })
 }
 
+/// How often the split block at participant `index` took its long searches since it was added:
+/// `[in_full, by_halving]` of [`SplitBlockParticipant::searched_in_full`] and
+/// [`SplitBlockParticipant::searched_by_halving`]. `None` when that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn split_block_searches(w: &PhysicsWorld, index: usize) -> Option<[f64; 2]> {
+    w.participant_as::<SplitBlockParticipant, _>(index, |s| {
+        [s.searched_in_full() as f64, s.searched_by_halving() as f64]
+    })
+}
+
 /// How the arms of the split block at participant `index` are bent, as `[depth, left, right, length]`
 /// of [`SplitBend`]. `None` when that participant is not one or no ball touches it.
 #[cfg(any(feature = "wasm", test))]
@@ -8278,6 +8288,7 @@ mod tests {
         // no block there
         assert_eq!(split_block_state(&w, 0), None);
         assert_eq!(split_block_bend(&w, 0), None);
+        assert_eq!(split_block_searches(&w, 0), None);
         assert_eq!(split_ball(&w, 0), None);
         assert_eq!(list_split_ball(&mut w, 0, 0), None);
         assert!(!unlist_split_ball(&mut w, 0, 0));

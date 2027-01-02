@@ -8,8 +8,8 @@
 //! Run: `cargo run --release --example participant_split_block`
 
 use alice_physics_core::split_block::{
-    SplitBlock, SplitBlockConfig, SplitBlockError, SplitBlockParticipant, SPLIT_BLOCK_OBS_DOWN,
-    SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
+    SplitArms, SplitBlock, SplitBlockConfig, SplitBlockError, SplitBlockParticipant,
+    SPLIT_BLOCK_OBS_DOWN, SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
 };
 use alice_physics_core::world_participant::Observed;
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
@@ -61,6 +61,30 @@ fn list(world: &mut PhysicsWorld, block: usize, body: usize) -> Result<(), Faile
         .map_err(|why| format!("not taken: {why}").into())
 }
 
+/// Print what it takes to move a ball that touches with its centre `down` under the top, and what the
+/// rest of the block is worth where it falls apart.
+fn push(arms: &SplitArms, down: Fix128, tip: Fix128) {
+    let Some(at) = arms.touch(down, tip) else {
+        println!("    the ball touches nothing");
+        return;
+    };
+    let newton = |v: Option<Fix128>| v.map_or("none".into(), |v| format!("{:.2} N", v.to_f64()));
+    println!(
+        "    jammed at the first touch: {}; down it takes {}, rubbing takes {}; the arms push up with {:.2} N",
+        arms.jams(),
+        newton(arms.down(&at)),
+        newton(arms.rubbed_down(&at)),
+        arms.up(&at).to_f64()
+    );
+    if let Some(rest) = arms.falls_apart(&at) {
+        println!(
+            "    it falls apart: the rest takes {:.1} mJ, {:.1} mJ swing free",
+            rest.split.to_f64() * 1e3,
+            rest.lost.to_f64() * 1e3
+        );
+    }
+}
+
 /// Print how block `index` and its ball stand.
 fn tell(world: &PhysicsWorld, index: usize) -> Result<(), Failed> {
     world
@@ -86,6 +110,14 @@ fn tell(world: &PhysicsWorld, index: usize) -> Result<(), Failed> {
                     b.compared()
                 );
             }
+            if let (Some(arms), Some(ball)) = (b.arms(), b.ball()) {
+                push(arms, ball.down, b.tip());
+            }
+            println!(
+                "    long searches: {} for the end of a way up, {} for a contact",
+                b.searched_in_full(),
+                b.searched_by_halving()
+            );
             if let Some(bend) = b.bend() {
                 println!(
                     "    it touches {:.1} mm deep, arms of {:.1} mm stand {:.2} and {:.2} mm out",

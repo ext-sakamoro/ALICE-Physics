@@ -392,7 +392,7 @@ class CommittedList(unittest.TestCase):
 
 # where a page reads a word that isn't written at the call: what is handed to `set_name`, or the
 # entrance that returns it, and the Rust function whose string literals are the words
-WORD_SOURCES = {
+WORD_SOURCES = {  # one place, or several where a word is passed on
     "set_name(e.kind()) in restore_world": ("src/solver/world_snapshot.rs", "pub fn kind(&self)"),
     "set_name(why.kind()) in heat_gas": ("src/binding_api.rs", "pub(crate) const fn kind(self)"),
     "returned by gas_stopped": ("src/gas_tube.rs", "pub const fn name(self)"),
@@ -403,8 +403,8 @@ WORD_SOURCES = {
     "set_name(why.word()) in strip_changed": ("src/bimetal_strip.rs", "pub const fn word(self) -> &"),
     "set_name(why.word().unwrap_or(\"range\")) in add_river_land": ("src/river_land.rs", "pub const fn word(self) -> Option<"),
     "set_name(why.word()) in land_changed": ("src/river_land.rs", "pub const fn word(self) -> &"),
-    "set_name(why.word().unwrap_or(\"range\")) in add_split_block": ("src/split_block.rs", "pub const fn word(self) -> Option<"),
-    "set_name(why.word()) in list_split_ball": ("src/binding_api.rs", "pub(crate) const fn word(self)"),
+    "set_name(why.word()) in add_split_block": [("src/binding_api.rs", "pub(crate) fn word(self)"), ("src/split_block.rs", "pub const fn word(self) -> Option<")],
+    "set_name(why.word()) in list_split_ball": [("src/binding_api.rs", "pub(crate) const fn word(self)"), ("src/split_block.rs", "pub const fn word(self) -> Option<")],
     "returned by split_ball_place": ("src/split_block/fall.rs", "pub const fn word(self) -> &"),
     "returned by split_ball_outside": ("src/split_block/resident.rs", 'match self {\n            Self::Fast => "fast",'),
     "reason s.refusal.reason.word() in step_error": ("src/split_block/resident.rs", 'match self {\n            Self::Substep => "substep",'),
@@ -437,11 +437,12 @@ def page_words(entrance: str, read) -> dict[str, str]:
     def from_source(where: str) -> None:
         if where not in WORD_SOURCES:
             raise AssertionError(f"{where}: not known where its words come from (WORD_SOURCES)")
-        path, head = WORD_SOURCES[where]
-        text = read(path)
-        if text.count(head) != 1:
-            raise AssertionError(f"{path}: {head!r} is there {text.count(head)} times")
-        add(re.findall(r'"([^"]+)"', fn_body(text, text.index(head))), where)
+        places = WORD_SOURCES[where]
+        for path, head in places if isinstance(places, list) else [places]:
+            text = read(path)
+            if text.count(head) != 1:
+                raise AssertionError(f"{path}: {head!r} is there {text.count(head)} times")
+            add(re.findall(r'"([^"]+)"', fn_body(text, text.index(head))), where)
 
     for m in re.finditer(r"\bfn (\w+)[^{;]*\{", code):
         name, body = m.group(1), fn_body(code, m.start())
@@ -452,7 +453,10 @@ def page_words(entrance: str, read) -> dict[str, str]:
             if re.fullmatch(r'"[^"]+"', arg):
                 add([arg[1:-1]], name)
             elif re.fullmatch(r"\w+", arg):
-                add(re.findall(rf'\b{arg} = "([^"]+)";', body), name)
+                given = re.findall(rf'(?<![.\w]){arg}(?:\s*:[^=;]*)?\s*=(?![=>])\s*([^;]*);', body)
+                if any(not re.fullmatch(r'"[^"]+"', g) for g in given):
+                    raise AssertionError(f"{name}: {arg} is given something that is no text written there")
+                add([g[1:-1] for g in given], name)
             else:
                 from_source(f"set_name({arg}) in {name}")
         # a word put on an error under a name of its own
@@ -489,7 +493,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss", "coarse", "shut", "damping", "weak", "held", "pushed", "moved"}, set(words))
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss", "coarse", "shut", "damping", "weak", "held", "pushed", "moved", "through", "short", "substeps", "range"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
@@ -503,6 +507,7 @@ class PageWords(unittest.TestCase):
     def test_what_cannot_be_followed_is_an_error(self):
         for code in ("fn a(e: &E) {\n    e.set_name(why.name());\n}\n",
                      "fn b(e: &E, name: &str) {\n    e.set_name(name);\n}\n",
+                     'fn h(e: &E) {\n    let mut name = "plain";\n    if e.odd() {\n        name = why.word();\n    }\n    e.set_name(name);\n}\n',
                      "fn c(e: &E) {\n    e.set_name(\n        name,\n    );\n}\n",
                      "pub fn d(&self) -> Option<String> {\n    None\n}\n",
                      'fn f(e: &E) {\n    for (name, value) in [\n        ("why", JsValue::from_str(e.word())),\n    ] {}\n}\n',
@@ -661,7 +666,7 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return 'return "held";'
         if n == "splitBallOutside":
             return 'return "pushed";'
-        if n in ("splitBlockState", "splitBlockBend", "splitBallMotion"):
+        if n in ("splitBlockState", "splitBlockBend", "splitBlockSearches", "splitBallMotion"):
             return "return new Float64Array([0.25, 1, 0]);"
         if n == "landArea":
             return "return new Uint32Array([1, 2, 3]);"
@@ -882,7 +887,7 @@ class Equivalence(unittest.TestCase):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_the_split_block_exports_are_compared_and_required(self):
-        for n in ("splitBlockState", "splitBlockBend", "splitBallMotion"):
+        for n in ("splitBlockState", "splitBlockBend", "splitBlockSearches", "splitBallMotion"):
             self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
             empty = {n: "return new Float64Array([]);"}
             self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
@@ -893,7 +898,7 @@ class Equivalence(unittest.TestCase):
         # a reason that changed its word
         other = 'if (a[0] > 0.03) { const e = new Error("too long"); e.name = "StepError"; e.reason = "other"; e.block = 0; e.ball = 1; throw e; } this.steps = (this.steps || 0) + 1;'
         self.assertEqual(self.run_pair(neutral={"step": other}), 2, self.last)
-        for n in ("addSplitBlock", "listSplitBall", "unlistSplitBall", "splitBlockState", "splitBlockBend", "splitBallBody",
+        for n in ("addSplitBlock", "listSplitBall", "unlistSplitBall", "splitBlockState", "splitBlockBend", "splitBlockSearches", "splitBallBody",
                   "splitBallPlace", "splitBallMotion", "splitBallOutside", "splitBallCompared"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 

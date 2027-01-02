@@ -4859,6 +4859,7 @@ test("a ball splits a block as far as thin arms in balance say, and the energies
     assert.deepEqual([w.splitBlockBend(0), w.splitBallOutside(0), w.splitBallCompared(0)], [undefined, undefined, false]);
     for (let frame = 0; frame < 90; frame++) {
       w.step(DT);
+      assert.deepEqual(Array.from(w.splitBlockSearches(0)), [0, 0]);
       const at = w.splitBallPlace(0);
       const s = splitOf(w);
       if (at === "free") continue;
@@ -5016,7 +5017,7 @@ test("the arguments of a split block and its ball are checked, and nothing is ad
   assert.deepEqual(Array.from(w.snapshotWorld()), before);
   // no block there
   for (const i of [0, 1, 2 ** 32 - 1]) {
-    assert.deepEqual([w.splitBlockState(i), w.splitBlockBend(i), w.splitBallBody(i), w.splitBallPlace(i), w.splitBallMotion(i), w.splitBallOutside(i)], evenly(6, undefined));
+    assert.deepEqual([w.splitBlockState(i), w.splitBlockBend(i), w.splitBallBody(i), w.splitBallPlace(i), w.splitBallMotion(i), w.splitBallOutside(i), w.splitBlockSearches(i)], evenly(7, undefined));
     assert.deepEqual([w.listSplitBall(i, 0), w.unlistSplitBall(i, 0), w.splitBallCompared(i)], evenly(3, false));
   }
   assert.deepEqual(Array.from(w.snapshotWorld()), before);

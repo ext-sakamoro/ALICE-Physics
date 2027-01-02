@@ -419,9 +419,8 @@ impl WasmPhysicsWorld {
         let mut name = "WorkRefusal";
         let message = match binding_api::residents_work(&mut self.inner, substeps as usize) {
             _ if binding_api::split_past_measured(&self.inner, substeps as usize) => {
-                let why = binding_api::SplitAddError::Substeps;
-                name = why.word();
-                why.to_string()
+                name = "substeps";
+                binding_api::SplitAddError::Substeps.to_string()
             }
             Some(work) if work <= most => {
                 name = "drag";
@@ -2837,6 +2836,17 @@ impl WasmPhysicsWorld {
     #[wasm_bindgen(js_name = "splitBlockState")]
     pub fn split_block_state(&self, index: u32) -> Option<Vec<f64>> {
         binding_api::split_block_state(&self.inner, index as usize).map(|n| n.to_vec())
+    }
+
+    /// How often a split block had to take one of its long searches since it was added, as
+    /// `[inFull, byHalving]`: for the end of a way up, and for the place where the ball touches. The
+    /// block's work is measured without them, so where a number grows a step may take longer than the
+    /// budget says; what comes out is as good. Both stayed 0 in everything tried. The numbers are no
+    /// part of the state: `snapshotWorld` doesn't keep them and `restoreWorld` leaves them as they are.
+    /// `undefined` when that participant is no split block.
+    #[wasm_bindgen(js_name = "splitBlockSearches")]
+    pub fn split_block_searches(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::split_block_searches(&self.inner, index as usize).map(|n| n.to_vec())
     }
 
     /// How the arms of a split block are bent, to draw them, as `[depth, left, right, length]` in

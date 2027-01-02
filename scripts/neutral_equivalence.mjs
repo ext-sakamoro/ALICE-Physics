@@ -364,7 +364,7 @@ function split(a) {
     a.call(w, "step", 1 / 60);
     if (n === 7) a.call(w, "applyImpulse", first, 0, -0.01, 0);
   }
-  for (const n of ["splitBlockState", "splitBlockBend", "splitBallMotion"]) {
+  for (const n of ["splitBlockState", "splitBlockBend", "splitBlockSearches", "splitBallMotion"]) {
     out[n] = a.call(w, n, block);
     if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
   }
