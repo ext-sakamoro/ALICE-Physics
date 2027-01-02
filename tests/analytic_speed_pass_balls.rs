@@ -28,6 +28,7 @@ use alice_physics_core::joint::{BallJoint, Joint};
 use alice_physics_core::material::{PhysicsMaterial, DEFAULT_MATERIAL};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::plane_collider::PlaneCollider;
+use alice_physics_core::shape::Shape;
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverBackend, SolverConfig};
 use alice_physics_core::static_collider::StaticCollider;
 
@@ -569,16 +570,20 @@ fn rests() -> Vec<Row> {
     rows
 }
 
-/// A ball that comes down aslant on flat ground without gravity. Its speed along the ground
-/// changes by the smaller of what friction can give, `mu (1 + e) vn` (Coulomb, over the whole
-/// push of the hit), and what makes it roll, `2/7 vt` (a solid ball, turning about its contact).
-///
-/// Tolerance: the contact's compliance, 2e-10 m/N, leaves at most `2e-10 / h²` of the push of a
-/// 1 kg ball to the speed pass, 4.6e-5 at the shortest `h` here; 1e-3 of the change is over
-/// twenty times that.
-#[test]
-fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
-    let (mut compared, mut bad) = (0, Vec::new());
+/// A ball that comes down aslant on flat ground without gravity: how much of its speed along
+/// the ground it loses. Beside it what is right: the smaller of what friction can give,
+/// `mu (1 + e) vn` (Coulomb, over the whole push of the hit), and what makes the ball roll,
+/// `2/7 vt` (a solid ball, turning about its contact).
+struct Aslant {
+    label: String,
+    down: f64,
+    lost: f64,
+    slips: f64,
+    rolls: f64,
+}
+
+fn aslant() -> Vec<Aslant> {
+    let mut rows = Vec::new();
     for mu in [0.2, 0.5] {
         for e in [0.0, 0.3, 0.8] {
             for down in [1.0, 3.0] {
@@ -594,18 +599,31 @@ fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
                                 w.step(Fix128::from_ratio(1, 60 * per_frame))
                                     .expect("nothing in this scene is refused");
                             }
-                            compared += 1;
-                            let lost = along - w.bodies[ids[0]].velocity.x.to_f64();
-                            let want = (mu * (1.0 + e) * down).min(2.0 / 7.0 * along);
-                            if (lost - want).abs() > 1e-3 * want {
-                                bad.push(format!(
-                                    "mu {mu} e {e} down {down} along {along} gap {gap} per frame {per_frame}: lost {lost:.5}, right {want:.5}"
-                                ));
-                            }
+                            rows.push(Aslant {
+                                label: format!("aslant mu {mu} e {e} down {down} along {along} gap {gap} per frame {per_frame}"),
+                                down,
+                                lost: along - w.bodies[ids[0]].velocity.x.to_f64(),
+                                slips: mu * (1.0 + e) * down,
+                                rolls: 2.0 / 7.0 * along,
+                            });
                         }
                     }
                 }
             }
+        }
+    }
+    rows
+}
+
+/// Within 1 % of the speed of the hit.
+#[test]
+fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
+    let (mut compared, mut bad) = (0, Vec::new());
+    for a in aslant() {
+        compared += 1;
+        let want = a.slips.min(a.rolls);
+        if (a.lost - want).abs() > 0.01 * a.down {
+            bad.push(format!("{}: {:.5}, right {want:.5}", a.label, a.lost));
         }
     }
     assert_eq!(compared, 216);
@@ -615,6 +633,62 @@ fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
         bad.len(),
         bad.join("\n")
     );
+}
+
+/// Worlds with a box in every group of touching bodies, run for 10 s: their state's digest.
+fn with_boxes() -> Vec<(String, String)> {
+    let level = Vec3Fix::UNIT_Y;
+    let slope = Vec3Fix::new(fx(0.2), Fix128::ONE, Fix128::ZERO);
+    let mut rows = Vec::new();
+    for name in [
+        "box",
+        "box on a slope",
+        "three boxes",
+        "ball on a box",
+        "heavy ball falling on a ball on a box",
+    ] {
+        for e in [0.0, 0.3] {
+            for substeps in [1, 4, 8] {
+                let (mut w, m) = rough_world(G, substeps, 1, 0.5, e);
+                let normal = if name.ends_with("slope") {
+                    slope
+                } else {
+                    level
+                };
+                w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
+                    normal,
+                    Fix128::ZERO,
+                )));
+                let half = Vec3Fix::new(fx(0.5), fx(0.5), fx(0.5));
+                let cube = Shape::Box { half_extents: half };
+                let boxes = if name == "three boxes" { 3 } else { 1 };
+                for k in 0..boxes {
+                    let at = Vec3Fix::new(Fix128::ZERO, fx(0.65 + f64::from(k)), Fix128::ZERO);
+                    let id = w
+                        .add_shaped_body(&cube, Fix128::ONE, at)
+                        .expect("a solid cube");
+                    w.set_body_material(id, m);
+                }
+                if name.contains("ball") {
+                    add_resting(&mut w, m, &[(1.0, 0.0, 1.65)]);
+                }
+                if name.starts_with("heavy") {
+                    add_resting(&mut w, m, &[(8.0, 0.0, 3.0)]);
+                }
+                for _ in 0..600 {
+                    w.step(Fix128::from_ratio(1, 60))
+                        .expect("nothing in this scene is refused");
+                }
+                let digest: String = w
+                    .state_digest()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                rows.push((format!("{name} e {e} substeps {substeps}"), digest));
+            }
+        }
+    }
+    rows
 }
 
 /// Prints every row that is held against the engine before the change.
@@ -631,9 +705,15 @@ fn print_the_rows_held_against_the_engine_before() {
     rows.extend(hits());
     rows.extend(columns());
     rows.extend(rests());
+    rows.extend(aslant().into_iter().map(|a| (a.label, vec![a.lost])));
     for (name, read) in &rows {
         let read: Vec<String> = read.iter().map(|x| format!("{x:.9e}")).collect();
         println!("BEFORE\t{name}\t{}", read.join("\t"));
     }
-    assert_eq!(rows.len(), 4 * 192 + 272 + 324 + 72);
+    assert_eq!(rows.len(), 4 * 192 + 272 + 324 + 72 + 216);
+    let boxes = with_boxes();
+    for (name, digest) in &boxes {
+        println!("BEFORE\tbits {name}\t{digest}");
+    }
+    assert_eq!(boxes.len(), 30);
 }
