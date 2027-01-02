@@ -227,6 +227,8 @@ struct Listed {
     near: (Fix128, bool),
     /// Of its last substep: see [`SplitSaid::in_full`]
     in_full: u32,
+    /// Of its last substep: see [`SplitSaid::halved`]
+    halved: u32,
 }
 
 /// A block that a ball splits, as a resident of a world. It holds one ball at a time.
@@ -245,20 +247,30 @@ pub struct SplitBlockParticipant {
     refusal: Option<SplitRefusal>,
     /// How it was reckoned, no part of what happened, so not stored
     in_full: u64,
+    halved: u64,
 }
 
-/// Looks at where the ball touches that a frame of `substeps` is charged for, whatever the block and
-/// whatever others do to the ball: measured, plus headroom.
+/// Searches for the place where the ball touches that a frame of `substeps` is charged for, whatever
+/// the block and whatever others do to the ball: the most found, plus headroom. A contact that is
+/// read off is no search and is charged by [`reads_paid`].
 ///
-/// Counted here, the dearest frame of the lists takes 729, 871, 1029 and 1305 looks at 4, 5, 6 and 8
-/// substeps, each time with the ball off the middle: over drops, pushes, balls set down by hand, off
-/// the middle and sliding along, in the usual block and in random ones. Paid are 17 to 22 % more. The
-/// lists are no bound, and a rarer frame may take more. A separate program of the same step asks 18 %
-/// more contacts in the drops of the usual block, and more of them for a crack in balance; why isn't
-/// known, and nothing here rests on its counts.
+/// Reckoned from the counts of an earlier form of the step, the dearest frame of the lists takes 558,
+/// 635, 706 and 799 at 4, 5, 6 and 8 substeps. That is the largest found over 78,720 frames: drops,
+/// pushes, balls set down by hand, off the middle and sliding along. The lists are no bound, and a
+/// rarer frame may take more.
 #[must_use]
 pub const fn looks_paid(substeps: usize) -> usize {
-    substeps.saturating_mul(160).saturating_add(250)
+    substeps.saturating_mul(70).saturating_add(400)
+}
+
+/// Contacts read off that a frame of `substeps` is charged for: in the slit, while the crack goes,
+/// the lean is looked for once for each place aside, and each contact follows from it.
+///
+/// Reckoned as for [`looks_paid`], 275, 342, 403 and 522 at 4, 5, 6 and 8 substeps, the largest found
+/// over the same frames and no bound either.
+#[must_use]
+pub const fn reads_paid(substeps: usize) -> usize {
+    substeps.saturating_mul(65).saturating_add(90)
 }
 
 fn far_away(place: [Fix128; 3]) -> bool {
@@ -311,6 +323,7 @@ impl SplitBlockParticipant {
             listed: None,
             refusal: None,
             in_full: 0,
+            halved: 0,
         })
     }
 
@@ -387,6 +400,13 @@ impl SplitBlockParticipant {
         self.in_full
     }
 
+    /// Places of contact found by halving, since closing in wasn't done after its 64 rounds: see
+    /// [`SplitSaid::halved`]. 0 in every case tried. Kept like [`Self::searched_in_full`].
+    #[must_use]
+    pub const fn searched_by_halving(&self) -> u64 {
+        self.halved
+    }
+
     /// List the body with the stable id `ball` ([`crate::PhysicsWorld::body_stable_id`]), of `mass`
     /// (kg) and `radius` (m), with its centre at `place` now. Above the block it is thrown or
     /// falls. In the slit a hand lets it go there.
@@ -432,6 +452,7 @@ impl SplitBlockParticipant {
             compared: false,
             near: (Fix128::ZERO, false),
             in_full: 0,
+            halved: 0,
         });
         self.refusal = None;
         Ok(())
@@ -473,7 +494,7 @@ impl SplitBlockParticipant {
         h: Fix128,
     ) -> Result<Option<Vec3Fix>, SplitReason> {
         let (zero, one) = (Fix128::ZERO, Fix128::ONE);
-        l.in_full = 0;
+        (l.in_full, l.halved) = (0, 0);
         if gone(l.ball.at) && l.kept.is_none() {
             return Ok(None);
         }
@@ -552,7 +573,7 @@ impl SplitBlockParticipant {
         let before = l.ball;
         let began = l.touched && Self::touches_now(l);
         let said = fall.step(&mut l.ball, push);
-        l.in_full = said.in_full;
+        (l.in_full, l.halved) = (said.in_full, said.halved);
         let reached = before.down <= l.arms.first_at(before.across) && Self::touches_now(l);
         if !l.touched && !reached {
             // not there yet, or past the block: the world's own step, to the last bit
@@ -751,6 +772,7 @@ impl SplitBlockParticipant {
             compared,
             near: (Fix128::ZERO, false),
             in_full: 0,
+            halved: 0,
         })
     }
 
@@ -833,6 +855,7 @@ impl Participant for SplitBlockParticipant {
                 }
                 self.tip = l.ball.tip;
                 self.in_full = self.in_full.saturating_add(u64::from(l.in_full));
+                self.halved = self.halved.saturating_add(u64::from(l.halved));
                 self.listed = Some(l);
                 Ok(())
             }

@@ -61,14 +61,14 @@ jobs:
           import sys
           from pathlib import Path
 
-          FALL, RESIDENT = "src/split_block/fall.rs", "src/split_block/resident.rs"
+          BLOCK, FALL, RESIDENT = "src/split_block.rs", "src/split_block/fall.rs", "src/split_block/resident.rs"
           LIB = ["--lib", "split_block_search_oracles"]
           FAULTS = [
               (
                   "the lean read a picometre under the touch",
                   FALL,
                   "            edge.lean\n        } else {",
-                  "            self.arms.grip_at(ball, edge, edge.first + Fix128::from_ratio(1, 1_000_000_000_000), ball.tip).lean\n        } else {",
+                  "            self.arms.grip_at(ball, edge, [edge.first + Fix128::from_ratio(1, 1_000_000_000_000), ball.tip], halved).lean\n        } else {",
                   ["--test", "analytic_split_fall"],
                   "a_ball_shut_in_on_the_way_stops_there_and_it_is_said",
               ),
@@ -95,6 +95,70 @@ jobs:
                   "",
                   LIB,
                   "a_resident_tells_how_often_it_searched_in_full",
+              ),
+              (
+                  "the contact in the slit taken for another place aside",
+                  BLOCK,
+                  "        let (_, open, lean) = self.search(down, None, limit, aside, halved);\n",
+                  "        let (_, open, lean) = self.search(down, None, limit, aside.half(), halved);\n",
+                  LIB,
+                  "a_contact_read_off_is_the_one_both_searches_find",
+              ),
+              (
+                  "the tip read off without what the arms reach past it",
+                  BLOCK,
+                  "then(|| depth + self.arm - block.root)",
+                  "then(|| depth + self.arm)",
+                  LIB,
+                  "a_contact_read_off_is_the_one_both_searches_find",
+              ),
+              (
+                  "a contact on the notch's face read off as in the slit",
+                  BLOCK,
+                  "        (depth >= block.config.notch_depth).then(",
+                  "        (depth > Fix128::ZERO).then(",
+                  LIB,
+                  "a_contact_read_off_is_the_one_both_searches_find",
+              ),
+              (
+                  "a contact read off however short the arm in balance is",
+                  BLOCK,
+                  "        arm >= self.radius * Fix128::from_ratio(READ_OFF.0, READ_OFF.1)\n",
+                  "        arm > Fix128::ZERO\n",
+                  LIB,
+                  "a_short_arm_in_balance_is_never_read_off",
+              ),
+              (
+                  "a contact read off with the centre above the top",
+                  BLOCK,
+                  "        if down.is_negative() {\n            return None;\n        }\n        if let Some(tip)",
+                  "        if let Some(tip)",
+                  LIB,
+                  "a_contact_read_off_is_the_one_both_searches_find",
+              ),
+              (
+                  "a contact on the face taken for one where the slit begins",
+                  BLOCK,
+                  "        if past(true) || (lean > self.face() && !past(false)) {\n",
+                  "        if past(true) {\n",
+                  LIB,
+                  "a_contact_read_off_is_the_one_both_searches_find",
+              ),
+              (
+                  "a contact read off that isn't counted",
+                  BLOCK,
+                  "            tally::read_off();\n            known\n",
+                  "            known\n",
+                  LIB,
+                  "a_contact_read_off_is_the_one_both_searches_find",
+              ),
+              (
+                  "a search that halves and doesn't say so",
+                  BLOCK,
+                  "            halved.set(halved.get().saturating_add(1));\n",
+                  "",
+                  LIB,
+                  "a_contact_found_by_halving_is_counted",
               ),
           ]
           def cargo(which):
@@ -129,7 +193,7 @@ jobs:
                   print(said[-4000:])
               caught += bool(red and ran)
           print("faults", len(FAULTS), "caught", caught)
-          sys.exit(0 if caught == len(FAULTS) == 4 else 1)
+          sys.exit(0 if caught == len(FAULTS) == 12 else 1)
           PY
           python3 fault.py
           git diff --exit-code -- src
@@ -164,7 +228,7 @@ jobs:
           cat > /tmp/run.mjs <<'JS'
           import { readFile } from 'node:fs/promises';
           import { WASI } from 'node:wasi';
-          const wasi = new WASI({ version: 'preview1', args: ['split_block_step_time', 'rows'] });
+          const wasi = new WASI({ version: 'preview1', args: ['example', ...process.argv.slice(3)] });
           const code = await readFile(process.argv[2]);
           const { instance } = await WebAssembly.instantiate(code, wasi.getImportObject());
           wasi.start(instance);
@@ -172,17 +236,17 @@ jobs:
           cat > /tmp/wasm.sh <<'SH'
           set -eu
           cargo build --locked --release --target wasm32-wasip1 --example split_block_step_time
-          node --no-warnings /tmp/run.mjs target/wasm32-wasip1/release/examples/split_block_step_time.wasm > "$1"
+          node --no-warnings /tmp/run.mjs target/wasm32-wasip1/release/examples/split_block_step_time.wasm rows > "$1"
           SH
           cat > /tmp/judge.py <<'PY'
           """The time of every frame beside its looks: judge.py <looks> <times> -> red or green, and why."""
           import sys
 
-          BAR, BUDGET, FEWEST, ROUNDS = 8.0, 7.84, 300, 5
+          BAR, BUDGET, FEWEST, BESIDE, ROUNDS = 8.0, 7.84, 300, 100, 5
           # a tenth more since machines differ, or the largest miss rounded up to the next twentieth: the rule of all
           # weights in src/binding_api.rs
           HEADROOM = 1.1
-          COUNTS = ("looks", "in full", "in balance", "rounds of them", "ways up", "parts of a way")
+          COUNTS = ("looks", "in full", "in balance", "rounds of them", "ways up", "parts of a way", "read off")
 
 
           def rows(path, word):
@@ -196,10 +260,27 @@ jobs:
               return ", ".join(f"{n} {what}" for n, what in zip(counts, COUNTS))
 
 
+          def prices(frames, paid, reads):
+              """The cheapest pair of prices (ms), one for a look and one for a contact read off, at which no frame costs
+              more than it pays. What a whole frame is charged is convex in the second: it's closed in on."""
+              def look(off):
+                  return max(0.0, max((f[0] - off * f[6]) / f[1] for f in frames))
+
+              def whole(off):
+                  return look(off) * paid + off * reads
+
+              low, high = 0.0, max((f[0] / f[6] for f in frames if f[6]), default=0.0)
+              for _ in range(80):
+                  a, b = low + (high - low) / 3, high - (high - low) / 3
+                  low, high = (low, b) if whole(a) <= whole(b) else (a, high)
+              off = min((0.0, low, high), key=whole)
+              return look(off), off, whole(off)
+
+
           def judge(looks_path, times_path):
-              paid = {}
-              for substeps, n, _ in rows(looks_path, "paid"):
-                  paid[int(substeps)] = int(n)
+              paid, reads = {}, {}
+              for substeps, n, off, _ in rows(looks_path, "paid"):
+                  paid[int(substeps)], reads[int(substeps)] = int(n), int(off)
               looks = {tuple(r[:5]): r[5:] for r in rows(looks_path, "looks")}
               groups, reds = {}, []
               for r in rows(times_path, "time"):
@@ -209,7 +290,7 @@ jobs:
                   if name not in looks or looks[name][:2] != [held, state]:
                       sys.exit(f"{name}: not the frame whose looks were counted")
                   asked, in_full = int(looks[name][2]), int(looks[name][3])
-                  frame = (sorted(times)[ROUNDS // 2], asked, name, times, in_full, looks[name][2:])
+                  frame = (sorted(times)[ROUNDS // 2], asked, name, times, in_full, looks[name][2:], int(looks[name][-1]))
                   groups.setdefault((int(name[1]), name[0]), []).append(frame)
               judged = sum(len(g) for g in groups.values())
               if sorted(paid) != [4, 5, 6, 8] or len(groups) != 36 or judged != len(looks):
@@ -217,7 +298,7 @@ jobs:
               dearest = {}
               for (substeps, group), frames in groups.items():
                   over = [f for f in frames if f[0] >= BAR]
-                  costly = [f for f in frames if f[1] >= FEWEST]
+                  costly = [f for f in frames if f[1] + f[6] >= FEWEST]
                   single = max(frames, key=lambda f: max(f[3]))
                   print(
                       f"{substeps} substeps, {group}: {len(frames)} frames judged, {len(costly)} of them for the price, "
@@ -226,26 +307,42 @@ jobs:
                       f"{max(f[3][0] for f in frames):.3f} ms, its very first frame {frames[0][3][0]:.3f} ms, later "
                       f"{frames[0][0]:.3f} ms in the middle"
                   )
-                  for middle, asked, name, times, _, counts in sorted(frames, reverse=True)[:3]:
+                  for middle, asked, name, times, _, counts, _ in sorted(frames, reverse=True)[:3]:
                       each = f"{1000 * middle / asked:.2f} us a look" if asked else "no looks"
                       print(f"    {middle:.3f} ms, {asked} looks, {each}, {name[2:]}: {' '.join(f'{t:.3f}' for t in times)}"
                             f" | {told(counts)}")
                   for f in over:
                       reds.append(f"RED TIME {f[0]:.3f} ms: {' | '.join(f[2])}")
-                  dearest.setdefault(substeps, []).extend((f[0] / f[1], f) for f in costly)
+                  if not costly:
+                      most = max(frames, key=lambda f: f[1] + f[6])
+                      print(f"NONE JUDGED for the price in {group} at {substeps} substeps: the largest found is "
+                            f"{most[1]} looks and {most[6]} read off over {len(frames)} frames")
+                      if (group, substeps) == ("off the middle", 8):
+                          sys.exit("the group that makes the price has no judged frame")
+                  few = [f for f in frames if f[1] and f[1] + f[6] >= BESIDE]
+                  if not costly and few:
+                      print(f"    its own price from {BESIDE} on, not judged: "
+                            f"{HEADROOM * prices(few, paid[substeps], reads[substeps])[2]:.3f} ms over {len(few)} frames")
+                  dearest.setdefault(substeps, []).extend(f for f in frames if f[1] + f[6] >= BESIDE)
               for substeps in sorted(paid):
-                  if not dearest[substeps]:
-                      sys.exit(f"{substeps} substeps: no frame with {FEWEST} looks")
-                  most = sorted(dearest[substeps], reverse=True)[:5]
-                  for each, f in most:
-                      print(f"dear {1000 * each:.3f} us a look, {f[0]:.3f} ms, {' | '.join(f[2])} | {told(f[5])}")
-                  each, f = most[0]
-                  whole = each * paid[substeps] * HEADROOM
+                  beside = dearest[substeps]
+                  frames = [f for f in beside if f[1] + f[6] >= FEWEST]
+                  if not any(f[6] for f in frames) or any(f[1] == 0 for f in frames):
+                      sys.exit(f"{substeps} substeps: no frame with {FEWEST} contacts and one read off, or one without looks")
+                  look, off, whole = prices(frames, paid[substeps], reads[substeps])
+                  for f in sorted(frames, key=lambda f: f[0] / (look * f[1] + off * f[6]), reverse=True)[:5]:
+                      share = f[0] / (look * f[1] + off * f[6])
+                      print(f"dear {share:.4f} of what it pays, {f[0]:.3f} ms, {' | '.join(f[2])} | {told(f[5])}")
+                  from_ = [" | ".join(f[2]) for f in frames if f[0] >= 0.999999 * (look * f[1] + off * f[6])]
+                  whole *= HEADROOM
                   line = (
-                      f"{whole:.3f} ms at {substeps} substeps with a tenth more, {1000 * each:.3f} us a look, {paid[substeps]} paid, "
-                      f"from {f[0]:.3f} ms for {f[1]} looks: {' | '.join(f[2])}"
+                      f"{whole:.3f} ms at {substeps} substeps with a tenth more, {1000 * look:.3f} us a look, {paid[substeps]} "
+                      f"paid, {1000 * off:.3f} us a contact read off, {reads[substeps]} paid, over {len(frames)} frames, from: "
+                      f"{' ; '.join(from_)}"
                   )
                   print("price", line)
+                  more = HEADROOM * prices([f for f in beside if f[1]], paid[substeps], reads[substeps])[2]
+                  print(f"beside it, not judged: {more:.3f} ms over the {len(beside)} frames from {BESIDE} contacts on")
                   if whole > BUDGET:
                       reds.append("RED PRICE " + line)
               print("\n".join(reds) or f"GREEN: {judged} frames judged, {len(groups)} groups")
@@ -295,17 +392,17 @@ jobs:
               return max((r for r in looks if r[:2] == [group, "8"]), key=lambda r: int(r[7]))
 
 
-          def thrice(r):
+          def again(r, more):
               here = f'(group, substeps, drop, frame) == ("{r[0]}", {r[1]}, ({r[2]}, {r[3]}), {r[4]})'
               old = "        watch.step(&mut || {\n            for n in 0..substeps {\n"
               new = (
                   f"        watch.step(&mut || {{\n            if {here} {{\n                let mut again = ball;\n"
-                  "                for n in 0..2 * substeps {\n"
-                  "                    if n == substeps {\n                        again = ball;\n                    }\n"
+                  "                for n in 0..MORE * substeps {\n"
+                  "                    if n % substeps == 0 {\n                        again = ball;\n                    }\n"
                   "                    let _ = std::hint::black_box(fall.step(&mut again, [zero; 3]));\n"
                   "                }\n            }\n            for n in 0..substeps {\n"
               )
-              return SCENES, old, new
+              return SCENES, old, new.replace("MORE", str(more))
 
 
           def waits(r):
@@ -316,13 +413,26 @@ jobs:
 
 
           off, thrown = dearest("off the middle"), dearest("thrown")
-          # as few looks as a price is taken from, so that three steps stay under the bar on a slow machine too
-          # the fault is planted where the step is called alone, so a frame in a world can't be taken
-          small = min((r for r in looks if r[1] == "8" and r[0] not in ("off the middle", "thrown", "in a world") and int(r[7]) >= 300),
-                      key=lambda r: int(r[7]))
+          # written down before the run: of the frames a price is taken from, the one that costs most against what it pays and
+          # stays under the bar three times over. The fault is planted where the step is called alone, so a frame in a world
+          # can't be taken. No such frame is a red
+          sys.path.insert(0, "/tmp")
+          from judge import BAR, FEWEST, prices, rows
+
+          middle = {tuple(r[:5]): sorted(float(t) for t in r[7:])[2] for r in rows("/tmp/times.tsv", "time")}
+          here = [(middle[tuple(r[:5])], int(r[7]), r, None, None, None, int(r[-1])) for r in looks
+                  if r[1] == "8" and int(r[7]) + int(r[-1]) >= FEWEST]
+          paid = next(r for r in rows("/tmp/looks.tsv", "paid") if r[0] == "8")
+          look, read, _ = prices(here, int(paid[1]), int(paid[2]))
+          fits = [f for f in here if f[2] not in (off, thrown) and f[2][0] != "in a world" and 3 * f[0] < BAR]
+          if not fits:
+              sys.exit("no frame stays under the bar three times over: the fault in the price can't be planted")
+          dear = max(fits, key=lambda f: f[0] / (look * f[1] + read * f[6]))
+          small = dear[2]
+          print(f"for the price: {' | '.join(small[:5])}, {dear[0]:.3f} ms, {dear[0] / (look * dear[1] + read * dear[6]):.3f} of what it pays")
           FAULTS = [
-              ("the step off the middle three times, in every round", off, thrice(off), "time"),
-              ("the step of a small frame three times, in every round", small, thrice(small), "price"),
+              ("the step off the middle eight times, in every round", off, again(off, 7), "time"),
+              ("the step of a dear frame three times, in every round", small, again(small, 2), "price"),
               ("20 ms of waiting in one round", thrown, waits(thrown), "green"),
           ]
           _, slow, plain = judged("/tmp/times.tsv")
@@ -344,7 +454,7 @@ jobs:
               if must == "time":
                   ok = [line.split(": ", 1)[1] for line in time] == [name]
               elif must == "price":
-                  ok = not time and price.get("8", "").endswith(name) and set(price) - {"8"} <= set(plain)
+                  ok = not time and name in price.get("8", ": ").split(", from: ")[-1].split(" ; ") and set(price) - {"8"} <= set(plain)
               else:
                   part = [line for line in said.splitlines() if line.startswith("8 substeps, thrown:")]
                   single = re.search(r"largest single time ([\d.]+) ms in (\(.*?\)) round (\d)", part[0]) if part else None
@@ -360,6 +470,20 @@ jobs:
           PY
           python3 /tmp/plant.py
           git diff --exit-code -- examples tests
+      - name: two other residents beside it, to tell how fast the machine is
+        if: always() && steps.judged.outcome != 'skipped'
+        run: |
+          set -o pipefail
+          grep -m1 'model name' /proc/cpuinfo > /tmp/yardsticks.txt
+          for x in atom_box_step_time gas_tube_step_time; do
+            cargo build --locked --release --target wasm32-wasip1 --example "$x"
+          done
+          for round in 1 2 3; do
+            for x in atom_box_step_time gas_tube_step_time; do
+              node --no-warnings /tmp/run.mjs "target/wasm32-wasip1/release/examples/$x.wasm" | sed "s/^/wasm|$round|/" >> /tmp/yardsticks.txt
+            done
+          done
+          cat /tmp/yardsticks.txt
       - name: every frame's looks and times, to be read later
         if: always()
         uses: actions/upload-artifact@v6
@@ -369,4 +493,5 @@ jobs:
             /tmp/looks.tsv
             /tmp/times.tsv
             /tmp/planted.tsv
+            /tmp/yardsticks.txt
           if-no-files-found: error

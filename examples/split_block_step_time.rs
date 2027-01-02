@@ -155,4 +155,34 @@ fn main() {
         let each = ms(start) * 1000.0 / f64::from(rounds);
         println!("one contact, {what}: {each:.2} us");
     }
+    // off the middle, where the step looks for a contact and doesn't know the one in the slit, and in
+    // the middle, where it reads it off: each with the few sums of the books
+    let fall = SplitFall::new(&arms, ratio(981, 100), ratio(1, 480)).expect("a short substep");
+    for (what, down, across) in [
+        (
+            "off the middle, crack at rest (one look)",
+            ratio(1, 1000),
+            ratio(2, 1000),
+        ),
+        (
+            "off the middle, crack going (two looks)",
+            ratio(5, 100),
+            ratio(2, 1000),
+        ),
+        (
+            "in the middle, crack going (read off)",
+            ratio(5, 100),
+            Fix128::ZERO,
+        ),
+    ] {
+        let mut ball = fall.start(down, Fix128::ZERO);
+        ball.across = across;
+        let rounds = 2000;
+        let start = now();
+        for _ in 0..rounds {
+            black_box(fall.total(black_box(&ball)));
+        }
+        let each = ms(start) * 1000.0 / f64::from(rounds);
+        println!("one contact, {what}: {each:.2} us");
+    }
 }

@@ -30,13 +30,14 @@
 
 use crate::math::Fix128;
 use crate::math_util::{held, past};
+use core::cell::Cell;
 
 mod fall;
 mod resident;
 pub use fall::{SplitBall, SplitFall, SplitPlace, SplitSaid};
 pub use resident::{
-    looks_paid, SplitBlockParticipant, SplitLedger, SplitOutside, SplitReason, SplitRefusal,
-    SPLIT_BLOCK_OBS_DOWN, SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
+    looks_paid, reads_paid, SplitBlockParticipant, SplitLedger, SplitOutside, SplitReason,
+    SplitRefusal, SPLIT_BLOCK_OBS_DOWN, SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
 };
 
 /// Rounds of the search for the place of contact.
@@ -58,6 +59,10 @@ const WIDEST: i64 = 10;
 const SLOWEST: (i64, i64) = (715, 1000);
 /// With less than this ahead of the crack, in arm thicknesses, the block falls apart.
 const LAST: i64 = 2;
+/// The shortest arm in balance, in radii of the ball, with which a contact is read off: the largest
+/// value of `λ / (1 + λ²)^(3/2)`, 2 / (3 √3), rounded up. With such an arm the search with the tip
+/// kept can't stop at another root before the one in balance.
+const READ_OFF: (i64, i64) = (385, 1000);
 
 /// Why a block was not built, or a ball not taken.
 ///
@@ -212,6 +217,23 @@ pub struct SplitArms {
     steepest: Fix128,
     /// Depth of the centre at the first touch, mostly above the top and so below 0 (m)
     first: Fix128,
+    /// The contact in the slit in the middle, while the crack goes
+    slit: Option<Slit>,
+}
+
+/// The contact in the slit while the crack goes, for one place aside.
+///
+/// The arms are straight there, so the opening is `R / √(1 + λ²)` with `λ` the lean, and the arm in
+/// balance follows from that and the place aside. What is looked for has no depth in it: lean,
+/// opening and arm are the same however deep the ball is, and only contact and tip move with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Slit {
+    /// How far the contact is below the centre (m)
+    sink: Fix128,
+    /// From the contact to where the arms are held (m)
+    arm: Fix128,
+    /// What the arms do, with a tip that says nothing
+    grip: Grip,
 }
 
 /// Where a ball touches the arms, and what they do there.
@@ -230,7 +252,7 @@ pub struct SplitTouch {
 }
 
 /// What both arms do to a ball that may be off the middle.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Grip {
     /// Depth of the crack's tip (m)
     tip: Fix128,
@@ -358,6 +380,15 @@ fn close_in(
     None
 }
 
+impl Slit {
+    /// Depth of the tip of the crack (m) with the ball's centre at `down`. `None` if the contact is
+    /// above the slit.
+    fn tip_at(&self, down: Fix128, block: &SplitBlock) -> Option<Fix128> {
+        let depth = down + self.sink;
+        (depth >= block.config.notch_depth).then(|| depth + self.arm - block.root)
+    }
+}
+
 impl SplitBlock {
     /// The block of `config`.
     ///
@@ -470,13 +501,16 @@ impl SplitBlock {
             let slant = (Fix128::ONE + face * face).sqrt();
             c.notch_depth - radius * slant / face
         };
-        Ok(SplitArms {
+        let mut arms = SplitArms {
             block: *self,
             radius,
             mass,
             steepest: corner.max(face) + Fix128::ONE,
             first,
-        })
+            slit: None,
+        };
+        arms.slit = arms.in_the_slit(Fix128::ZERO, &Cell::new(0));
+        Ok(arms)
     }
 
     /// Whether friction closes, `μ T ≥ 1`, at a place the ball gets to after its first touch.
@@ -576,7 +610,10 @@ impl SplitArms {
             return None;
         }
         let b = &self.block;
-        let (depth, open, lean) = self.search(down, Some(tip), self.steepest, Fix128::ZERO);
+        // a reading beside the step, whose searches the step doesn't count
+        let halved = Cell::new(0);
+        let (depth, open, lean) =
+            self.search(down, Some(tip), self.steepest, Fix128::ZERO, &halved);
         let arm = tip - depth + b.root;
         if open <= Fix128::ZERO || arm >= b.balance(open) {
             return Some(SplitTouch {
@@ -587,7 +624,7 @@ impl SplitArms {
                 tip,
             });
         }
-        let (depth, open, lean) = self.search(down, None, self.steepest, Fix128::ZERO);
+        let (depth, open, lean) = self.search(down, None, self.steepest, Fix128::ZERO, &halved);
         let arm = b.balance(open);
         let found = depth + arm - b.root;
         if found <= b.config.height {
@@ -603,7 +640,7 @@ impl SplitArms {
         // the crack ends where the block ends
         let tip = tip.max(b.config.height);
         let limit = Fix128::from_int(STEEPEST_AT_THE_END);
-        let (depth, open, lean) = self.search(down, Some(tip), limit, Fix128::ZERO);
+        let (depth, open, lean) = self.search(down, Some(tip), limit, Fix128::ZERO, &halved);
         let arm = tip - depth + b.root;
         // where no lean gives a balance the search ends at its limit: nothing holds the ball there
         let balanced = (lean - limit).abs() > Fix128::from_raw(0, 1 << 24);
@@ -617,8 +654,21 @@ impl SplitArms {
     }
 
     /// What the arms do to a ball `aside` of the middle that touches them from `first` on, with the
-    /// crack's tip at `tip` before.
-    fn grip(&self, down: Fix128, tip: Fix128, aside: Fix128, first: Fix128) -> Grip {
+    /// crack's tip at `tip` before. `slit` is the contact in the slit for that place aside, where it
+    /// is known: a crack that goes is then read off. `halved` counts the searches that had to halve.
+    ///
+    /// It is read off where the contact is in the slit or where that begins, the arm in balance is at
+    /// least 0.385 R, the centre is at the top or below, and the tip in balance is deeper than the
+    /// one there was by more than 1e-9 m. The search with the tip kept would find there that the
+    /// crack goes, so the same contact comes out. Everywhere else both searches are done.
+    fn grip(
+        &self,
+        down: Fix128,
+        tip: Fix128,
+        [aside, first]: [Fix128; 2],
+        slit: Option<&Slit>,
+        halved: &Cell<u32>,
+    ) -> Grip {
         let b = &self.block;
         let zero = Fix128::ZERO;
         let free = |tip| Grip {
@@ -630,33 +680,33 @@ impl SplitArms {
         if down <= first {
             return free(tip);
         }
-        let grip = |open, lean, arm: Fix128, tip| {
-            let root = spread(open, aside);
-            let stiff = b.bend / (arm * arm * arm);
-            Grip {
-                tip,
-                energy: stiff * root * root,
-                // Q_W / 2
-                press: stiff
-                    * if aside <= open {
-                        open
-                    } else {
-                        (open + aside).max(zero).half()
-                    },
-                lean,
-            }
-        };
         let limit = self.limit(aside);
-        let (depth, open, lean) = self.search(down, Some(tip), limit, aside);
-        let (arm, root) = (tip - depth + b.root, spread(open, aside));
-        if root <= zero || arm >= b.balance(root) {
-            return grip(open, lean, arm, tip);
-        }
-        let (depth, open, lean) = self.search(down, None, limit, aside);
-        let arm = b.balance(spread(open, aside));
-        let found = depth + arm - b.root;
+        let near = Fix128::from_ratio(1, 1_000_000_000);
+        let known = slit
+            .and_then(|slit| self.going(down, aside, slit))
+            .filter(|(_, found)| *found - tip > near);
+        let (grip, found) = if let Some(known) = known {
+            #[cfg(all(test, feature = "std"))]
+            tally::read_off();
+            known
+        } else {
+            let (depth, open, lean) = self.search(down, Some(tip), limit, aside, halved);
+            let (arm, root) = (tip - depth + b.root, spread(open, aside));
+            if root <= zero || arm >= b.balance(root) {
+                return self.hold([open, lean, arm], aside, tip);
+            }
+            let (depth, open, lean) = self.search(down, None, limit, aside, halved);
+            let arm = b.balance(spread(open, aside));
+            (
+                self.hold([open, lean, arm], aside, tip),
+                depth + arm - b.root,
+            )
+        };
         if found <= b.config.height {
-            return grip(open, lean, arm, found.max(tip));
+            return Grip {
+                tip: found.max(tip),
+                ..grip
+            };
         }
         let tip = tip.max(b.config.height);
         let limit = Fix128::from_int(if aside.is_zero() {
@@ -664,19 +714,95 @@ impl SplitArms {
         } else {
             STEEPEST_ASIDE
         });
-        let (depth, open, lean) = self.search(down, Some(tip), limit, aside);
+        let (depth, open, lean) = self.search(down, Some(tip), limit, aside, halved);
         let arm = tip - depth + b.root;
         // no lean gives a balance: the arms hold nothing there
         if arm > zero && (lean - limit).abs() > Fix128::from_raw(0, 1 << 24) {
-            grip(open, lean, arm, tip)
+            self.hold([open, lean, arm], aside, tip)
         } else {
             free(tip)
         }
     }
 
+    /// What arms of the length `arm` do that are opened by `open` and lean by `lean`.
+    fn hold(&self, [open, lean, arm]: [Fix128; 3], aside: Fix128, tip: Fix128) -> Grip {
+        let root = spread(open, aside);
+        let stiff = self.block.bend / (arm * arm * arm);
+        Grip {
+            tip,
+            energy: stiff * root * root,
+            // Q_W / 2
+            press: stiff
+                * if aside <= open {
+                    open
+                } else {
+                    (open + aside).max(Fix128::ZERO).half()
+                },
+            lean,
+        }
+    }
+
+    /// The contact while the crack goes and how deep its tip is then (m), without a search: in the
+    /// slit, or where the slit begins. There the edge's lean jumps from the face's to 0, and for a
+    /// stretch of the way the ball touches just that place. Its lean follows from the ball's depth.
+    /// `None` on the notch's face, and with the centre above the top: a search can end right at the
+    /// top's corner from there.
+    fn going(&self, down: Fix128, aside: Fix128, slit: &Slit) -> Option<(Grip, Fix128)> {
+        let (b, zero) = (&self.block, Fix128::ZERO);
+        if down.is_negative() {
+            return None;
+        }
+        if let Some(tip) = slit.tip_at(down, b) {
+            return Some((slit.grip, tip));
+        }
+        let lean = self
+            .lean_at(b.config.notch_depth - down)
+            .filter(|lean| *lean < self.limit(aside))?;
+        let past = |slit| self.steeper(down, None, aside, lean, slit) > zero;
+        // less steep than the face, the ball can't touch the face at all
+        if past(true) || (lean > self.face() && !past(false)) {
+            return None;
+        }
+        let (depth, open) = self.place(down, lean);
+        let arm = b.balance(spread(open, aside));
+        self.is_long(arm).then(|| {
+            (
+                self.hold([open, lean, arm], aside, zero),
+                depth + arm - b.root,
+            )
+        })
+    }
+
+    /// Whether an arm in balance is long enough for its contact to be read off.
+    fn is_long(&self, arm: Fix128) -> bool {
+        arm >= self.radius * Fix128::from_ratio(READ_OFF.0, READ_OFF.1)
+    }
+
+    /// The contact in the slit `aside` of the middle while the crack goes. `None` if no lean up to
+    /// the limit is steep enough, or if the arm is too short for the contact to be read off.
+    fn in_the_slit(&self, aside: Fix128, halved: &Cell<u32>) -> Option<Slit> {
+        let limit = self.limit(aside);
+        // any depth from the notch's end on says the same
+        let down = self.block.config.notch_depth;
+        let (_, open, lean) = self.search(down, None, limit, aside, halved);
+        let upright = Fix128::ONE / (Fix128::ONE + lean * lean).sqrt();
+        let arm = self.block.balance(spread(open, aside));
+        (lean < limit && self.is_long(arm)).then(|| Slit {
+            sink: self.radius * lean * upright,
+            arm,
+            grip: self.hold([open, lean, arm], aside, Fix128::ZERO),
+        })
+    }
+
     /// What the arms hold (J) and push a ball `off` the middle outwards with (N), the crack's tip
     /// kept at `tip`. Below 0 is the other side.
-    fn swing(&self, down: Fix128, tip: Fix128, off: Fix128) -> (Fix128, Fix128) {
+    fn swing(
+        &self,
+        down: Fix128,
+        tip: Fix128,
+        off: Fix128,
+        halved: &Cell<u32>,
+    ) -> (Fix128, Fix128) {
         let b = &self.block;
         let zero = Fix128::ZERO;
         // above the block nothing is touched, however far off it is
@@ -685,7 +811,7 @@ impl SplitArms {
         }
         let aside = off.abs();
         let limit = Fix128::from_int(STEEPEST_ASIDE);
-        let (depth, open, _) = self.search(down, Some(tip), limit, aside);
+        let (depth, open, _) = self.search(down, Some(tip), limit, aside, halved);
         let arm = tip - depth + b.root;
         if arm <= zero {
             return (zero, zero);
@@ -718,12 +844,16 @@ impl SplitArms {
     /// Above the slit no contact leans less than the face does unbent. Where the ball would lean
     /// less there may be nothing it touches yet, and a crack in balance has no arm there: that
     /// says nothing of the leans beyond.
+    ///
+    /// Closing in takes at most 64 rounds. A search that isn't done by then halves 64 times from the
+    /// start, which always ends, and `halved` counts it.
     fn search(
         &self,
         down: Fix128,
         tip: Option<Fix128>,
         limit: Fix128,
         aside: Fix128,
+        halved: &Cell<u32>,
     ) -> (Fix128, Fix128, Fix128) {
         #[cfg(all(test, feature = "std"))]
         tally::searched(tip.is_some());
@@ -771,8 +901,10 @@ impl SplitArms {
         }
         let near = Fix128::from_raw(0, 1 << 32);
         let ends = [(low, at_low), (high, at_high)];
-        let lean = close_in(|lean| more(lean, slit), ends, near, ROUNDS)
-            .unwrap_or_else(|| self.halved(down, tip, limit, aside));
+        let lean = close_in(|lean| more(lean, slit), ends, near, ROUNDS).unwrap_or_else(|| {
+            halved.set(halved.get().saturating_add(1));
+            self.halved(down, tip, limit, aside)
+        });
         at(lean)
     }
 
@@ -836,10 +968,21 @@ impl SplitArms {
     }
 
     /// Depth of the tip of a crack in balance (m) with the centre at `down` and `aside` of the
-    /// middle, wherever the block ends.
-    fn balanced_tip(&self, down: Fix128, aside: Fix128) -> Fix128 {
+    /// middle, wherever the block ends. Read off `slit` where the contact is in it.
+    fn balanced_tip(
+        &self,
+        down: Fix128,
+        aside: Fix128,
+        slit: Option<&Slit>,
+        halved: &Cell<u32>,
+    ) -> Fix128 {
+        if let Some((_, tip)) = slit.and_then(|slit| self.going(down, aside, slit)) {
+            #[cfg(all(test, feature = "std"))]
+            tally::read_off();
+            return tip;
+        }
         let limit = self.limit(aside);
-        let (depth, open, _) = self.search(down, None, limit, aside);
+        let (depth, open, _) = self.search(down, None, limit, aside, halved);
         depth + self.block.balance(spread(open, aside)) - self.block.root
     }
 

@@ -32,7 +32,7 @@
 //! - **検証 (validation)**: `tests/analytic_split_fall.rs`.
 //! - **段 (tiers)**: L0 only.
 
-use super::{close_in, Grip, SplitArms, SplitBlockError, LAST, STEEPEST_ASIDE};
+use super::{close_in, Grip, Slit, SplitArms, SplitBlockError, LAST, STEEPEST_ASIDE};
 use crate::math::Fix128;
 use core::cell::Cell;
 
@@ -93,6 +93,8 @@ pub struct SplitSaid {
     /// Ends of a way up that the corrected coarse sum didn't settle on, so that every place was
     /// asked by the full sum. That finds the same end and takes several times as long.
     pub in_full: u32,
+    /// Places of contact that closing in didn't find in its 64 rounds, so that halving found them.
+    pub halved: u32,
 }
 
 /// A ball in the block, or above it, and everything that was booked for it.
@@ -143,6 +145,8 @@ struct Edge {
     lean: Fix128,
     /// Depths of the centre where the contact can change its piece
     joints: [Fix128; 4],
+    /// The contact in the slit while the crack goes, once it was looked for
+    slit: Option<Slit>,
 }
 
 /// A way to a place: the tip, the arms' energy and the rubbing when the ball gets there.
@@ -194,6 +198,8 @@ struct Substep<'a> {
     shut: Cell<bool>,
     /// Ends of a way up that were looked for by the full sum alone
     in_full: Cell<u32>,
+    /// Searches for a contact that had to halve
+    halved: &'a Cell<u32>,
 }
 
 fn square(x: Fix128) -> Fix128 {
@@ -368,12 +374,12 @@ impl SplitArms {
 
     /// What the arms hold with the ball where it is (J).
     pub(super) fn energy_with(&self, ball: &SplitBall) -> Fix128 {
-        self.grip_of(ball).energy
+        self.grip_of(ball, &Cell::new(0)).energy
     }
 
     /// Depth of the tip in balance with the ball where it is, or the tip there is if it is deeper.
     pub(super) fn tip_with(&self, ball: &SplitBall) -> Fix128 {
-        self.grip_of(ball).tip
+        self.grip_of(ball, &Cell::new(0)).tip
     }
 
     fn edge(&self, across: Fix128) -> Edge {
@@ -405,21 +411,30 @@ impl SplitArms {
             first,
             lean,
             joints,
+            slit: if across.is_zero() { self.slit } else { None },
         }
     }
 
     /// The arms' hold on the ball at `down` with the tip at `tip` before; nothing once it has left.
-    fn grip_at(&self, ball: &SplitBall, edge: &Edge, down: Fix128, tip: Fix128) -> Grip {
+    fn grip_at(
+        &self,
+        ball: &SplitBall,
+        edge: &Edge,
+        [down, tip]: [Fix128; 2],
+        halved: &Cell<u32>,
+    ) -> Grip {
         let gone = matches!(
             ball.at,
             SplitPlace::Off | SplitPlace::Missed | SplitPlace::Through
         );
         let down = if gone { edge.first } else { down };
-        self.grip(down, tip, ball.across.abs(), edge.first)
+        let place = [ball.across.abs(), edge.first];
+        self.grip(down, tip, place, edge.slit.as_ref(), halved)
     }
 
-    fn grip_of(&self, ball: &SplitBall) -> Grip {
-        self.grip_at(ball, &self.edge(ball.across), ball.down, ball.tip)
+    fn grip_of(&self, ball: &SplitBall, halved: &Cell<u32>) -> Grip {
+        let edge = self.edge(ball.across);
+        self.grip_at(ball, &edge, [ball.down, ball.tip], halved)
     }
 }
 
@@ -496,7 +511,7 @@ impl SplitFall {
         if !self.arms.may_let_go(down, ball.tip) {
             return None;
         }
-        let grip = self.grip(&ball);
+        let grip = self.grip(&ball, &Cell::new(0));
         ball.split = self.splitting(grip.tip - ball.tip);
         ball.tip = grip.tip;
         ball.at = SplitPlace::In;
@@ -512,7 +527,7 @@ impl SplitFall {
         let across = square(ball.speed_across) + square(ball.speed_along);
         let motion = self.count(ball.speed_down) - self.gravity * ball.down + across.half();
         self.arms.mass * motion
-            + self.grip(ball).energy
+            + self.grip(ball, &Cell::new(0)).energy
             + ball.split
             + ball.rubbed
             + ball.lost
@@ -553,16 +568,21 @@ impl SplitFall {
             }
             SplitPlace::Free | SplitPlace::In | SplitPlace::Held => {}
         }
+        let halved = Cell::new(0);
+        let said = |halved: &Cell<u32>| SplitSaid {
+            halved: halved.get(),
+            ..SplitSaid::default()
+        };
         let above = ball.down <= self.edge(ball.across).first;
-        self.sideways(ball, across);
-        let edge = self.edge(ball.across);
+        self.sideways(ball, across, &halved);
+        let mut edge = self.edge(ball.across);
         if ball.at == SplitPlace::Held {
-            if self.holds(ball, down) {
+            if self.holds(ball, down, &halved) {
                 let motion = square(ball.speed_along).half();
                 ball.rubbed = ball.rubbed + self.arms.mass * motion;
                 ball.speed_along = Fix128::ZERO;
                 ball.speed_down = Fix128::ZERO;
-                return SplitSaid::default();
+                return said(&halved);
             }
             ball.at = SplitPlace::In;
         }
@@ -576,7 +596,7 @@ impl SplitFall {
         {
             ball.at = SplitPlace::Missed;
             self.fly(ball, down, Fix128::ZERO);
-            return SplitSaid::default();
+            return said(&halved);
         }
         if above && !outside {
             // it got to the touch sideways: what its motion is short of standing still goes into
@@ -589,9 +609,13 @@ impl SplitFall {
                 ball.store = ball.store - short;
             }
         }
+        if edge.slit.is_none() && (!outside || ball.down + free > edge.first) {
+            // the place aside stays for the whole way down, and with it this contact
+            edge.slit = self.arms.in_the_slit(ball.across.abs(), &halved);
+        }
         // friction goes against the slip: down along the arm, which gives way outwards, and along
         // the width
-        let (share_down, share_along) = self.shares(ball, &edge);
+        let (share_down, share_along) = self.shares(ball, &edge, &halved);
         let mut keep = Fix128::ZERO;
         let aside = !(ball.across.is_zero() && ball.speed_across.is_zero());
         if outside && aside && ball.down + free <= edge.first {
@@ -601,24 +625,25 @@ impl SplitFall {
         let from = ball.down;
         let mut way = Substep {
             fall: self,
-            held: self.arms.grip_at(ball, &edge, ball.down, ball.tip).energy,
+            held: self
+                .arms
+                .grip_at(ball, &edge, [ball.down, ball.tip], &halved)
+                .energy,
             ball: &mut *ball,
             edge,
             friction: c.friction * share_down,
             struck: !down.is_zero(),
             shut: Cell::new(false),
             in_full: Cell::new(0),
+            halved: &halved,
         };
         way.run(down);
-        let said = SplitSaid {
-            shut: way.shut.get(),
-            in_full: way.in_full.get(),
-        };
+        let (shut, in_full) = (way.shut.get(), way.in_full.get());
         ball.store = ball.store + keep;
         if ball.at == SplitPlace::Jammed && !ball.across.is_zero() {
             ball.at = SplitPlace::JammedAside;
         }
-        if ball.at == SplitPlace::Held && !self.holds(ball, Fix128::ZERO) {
+        if ball.at == SplitPlace::Held && !self.holds(ball, Fix128::ZERO, &halved) {
             ball.at = SplitPlace::In;
         }
         let inside = matches!(
@@ -626,9 +651,13 @@ impl SplitFall {
             SplitPlace::In | SplitPlace::Held | SplitPlace::Free
         );
         if inside && !ball.speed_along.is_zero() {
-            self.slide(ball, from, share_down, share_along);
+            self.slide(ball, from, [share_down, share_along], &halved);
         }
-        said
+        SplitSaid {
+            shut,
+            in_full,
+            ..said(&halved)
+        }
     }
 
     /// How near a search comes to the end of a way up and to the balance sideways (m). A way is
@@ -657,8 +686,8 @@ impl SplitFall {
         self.arms.edge(across)
     }
 
-    fn grip(&self, ball: &SplitBall) -> Grip {
-        self.arms.grip_of(ball)
+    fn grip(&self, ball: &SplitBall, halved: &Cell<u32>) -> Grip {
+        self.arms.grip_of(ball, halved)
     }
 
     /// A ball that has left the block falls freely.
@@ -685,7 +714,7 @@ impl SplitFall {
     }
 
     /// Across the slit at a fixed depth, the tip kept; then the tip goes to balance.
-    fn sideways(&self, ball: &mut SplitBall, push: Fix128) {
+    fn sideways(&self, ball: &mut SplitBall, push: Fix128, halved: &Cell<u32>) {
         let (a, h) = (&self.arms, self.substep);
         let zero = Fix128::ZERO;
         self.struck_by(
@@ -698,15 +727,15 @@ impl SplitFall {
         if from.is_zero() && speed.is_zero() {
             return;
         }
-        let before = self.grip(ball).energy;
+        let before = self.grip(ball, halved).energy;
         // the way over h is the mean of the two speeds, and the push the slope of the energy
         let near = Fix128::from_ratio(1, 1_000_000_000);
         let over = |to: Fix128| {
             let way = to - from;
             let push = if way.abs() > near {
-                (a.swing(ball.down, ball.tip, to).0 - before) / way
+                (a.swing(ball.down, ball.tip, to, halved).0 - before) / way
             } else {
-                a.swing(ball.down, ball.tip, (to + from).half()).1
+                a.swing(ball.down, ball.tip, (to + from).half(), halved).1
             };
             (a.mass * (way / h - speed)).double() / h + push
         };
@@ -749,11 +778,11 @@ impl SplitFall {
             (low + high).half()
         };
         let after = ((to - from) / h).double() - speed;
-        let held = a.swing(ball.down, ball.tip, to).0;
+        let held = a.swing(ball.down, ball.tip, to, halved).0;
         ball.lost = ball.lost + a.mass * (square(speed) - square(after)).half() + before - held;
         ball.across = to;
         ball.speed_across = after;
-        let grip = self.grip(ball);
+        let grip = self.grip(ball, halved);
         let split = self.splitting(grip.tip - ball.tip);
         ball.lost = ball.lost + held - grip.energy - split;
         ball.split = ball.split + split;
@@ -762,10 +791,10 @@ impl SplitFall {
 
     /// Whether friction holds the ball against its weight, a push `down` and its slide along the
     /// width.
-    fn holds(&self, ball: &SplitBall, down: Fix128) -> bool {
+    fn holds(&self, ball: &SplitBall, down: Fix128, halved: &Cell<u32>) -> bool {
         let (one, zero) = (Fix128::ONE, Fix128::ZERO);
         let (mass, h) = (self.arms.mass, self.substep);
-        let grip = self.grip(ball);
+        let grip = self.grip(ball, halved);
         if grip.press <= zero {
             return false;
         }
@@ -786,7 +815,7 @@ impl SplitFall {
     }
 
     /// The parts of friction that go against the way down and along the width.
-    fn shares(&self, ball: &SplitBall, edge: &Edge) -> (Fix128, Fix128) {
+    fn shares(&self, ball: &SplitBall, edge: &Edge, halved: &Cell<u32>) -> (Fix128, Fix128) {
         let along = ball.speed_along.abs();
         if along.is_zero() {
             return (Fix128::ONE, Fix128::ZERO);
@@ -794,7 +823,9 @@ impl SplitFall {
         let lean = if ball.down <= edge.first {
             edge.lean
         } else {
-            self.arms.grip_at(ball, edge, ball.down, ball.tip).lean
+            self.arms
+                .grip_at(ball, edge, [ball.down, ball.tip], halved)
+                .lean
         };
         let slip = (ball.speed_down + self.gravity * self.substep).abs()
             * (Fix128::ONE + square(lean)).sqrt();
@@ -803,11 +834,17 @@ impl SplitFall {
     }
 
     /// The way along the width, after the way down from `from`.
-    fn slide(&self, ball: &mut SplitBall, from: Fix128, down: Fix128, along: Fix128) {
+    fn slide(
+        &self,
+        ball: &mut SplitBall,
+        from: Fix128,
+        [down, along]: [Fix128; 2],
+        halved: &Cell<u32>,
+    ) {
         let (one, zero, h) = (Fix128::ONE, Fix128::ZERO, self.substep);
         let c = &self.arms.block.config;
         let mass = self.arms.mass;
-        let grip = self.grip(ball);
+        let grip = self.grip(ball, halved);
         if grip.press > zero {
             let load = mass * self.gravity / grip.press.double();
             let used = if ball.down == from {
@@ -1081,7 +1118,9 @@ impl Substep<'_> {
     }
 
     fn grip(&self, down: Fix128, tip: Fix128) -> Grip {
-        self.fall.arms.grip_at(self.ball, &self.edge, down, tip)
+        self.fall
+            .arms
+            .grip_at(self.ball, &self.edge, [down, tip], self.halved)
     }
 
     /// The places between the ball and `way` further: cut where the contact changes its piece and,
@@ -1151,7 +1190,8 @@ impl Substep<'_> {
         let zero = Fix128::ZERO;
         let (arms, aside) = (&self.fall.arms, self.ball.across.abs());
         // how much longer the crack in balance is than the one there is
-        let longer = |down| arms.balanced_tip(down, aside) - self.ball.tip;
+        let slit = self.edge.slit.as_ref();
+        let longer = |down| arms.balanced_tip(down, aside, slit, self.halved) - self.ball.tip;
         let (at_low, at_high) = (longer(low), longer(high));
         // a crack that was in balance goes on from the first bit of the way
         if at_low >= zero || at_high <= zero || high - low <= NEAR || longer(low + NEAR) > zero {

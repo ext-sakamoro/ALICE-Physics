@@ -9,6 +9,7 @@
 //! | whether friction closes and opens again | where the made-up way was closed and where the looks were |
 //! | a whole drop, a ball thrown up | the same step with every search halving alone and every place of the scan asked in full |
 //! | `close_in` by itself | roots written down here, a flat stretch of zeros, a far too steep end |
+//! | a contact read off in the slit | both searches for the same contact, asked one by one |
 //! | the looks it takes | never more than halving alone would: 64, 60 and 50 |
 
 #![allow(
@@ -18,7 +19,7 @@
 
 use super::fall::{end_of_way, Way};
 use super::{
-    close_in, looks_paid, spread, SplitArms, SplitBall, SplitBlock, SplitBlockConfig,
+    close_in, looks_paid, reads_paid, spread, SplitArms, SplitBall, SplitBlock, SplitBlockConfig,
     SplitBlockError, SplitBlockParticipant, SplitFall, SplitPlace,
 };
 use crate::math::{Fix128, Vec3Fix};
@@ -67,6 +68,8 @@ pub(super) mod tally {
         pub searches: u32,
         /// Those of them that asked for a crack in balance: a second look, where it goes on.
         pub in_balance: u32,
+        /// Contacts read off the one in the slit, without a search.
+        pub read_off: u32,
         /// Parts of a way whose rubbing was summed, downwards or up, coarsely or in full.
         pub parts: u32,
     }
@@ -134,6 +137,10 @@ pub(super) mod tally {
             t.searches += 1;
             t.in_balance += u32::from(!tip_kept);
         });
+    }
+
+    pub fn read_off() {
+        TALLY.with_borrow_mut(|t| t.read_off += 1);
     }
 
     pub fn part_of_a_way() {
@@ -267,7 +274,7 @@ fn closing_in_finds_the_contact_that_halving_finds() {
             };
             let limit = arms.limit(aside);
             for tip in [None, Some(config.cut)] {
-                let (depth, open, lean) = arms.search(down, tip, limit, aside);
+                let (depth, open, lean) = arms.search(down, tip, limit, aside, &Cell::new(0));
                 let halved = arms.halved(down, tip, limit, aside);
                 let (right, opening) = arms.place(down, halved);
                 let off = [
@@ -488,7 +495,7 @@ fn the_contact_is_where_a_walk_down_the_edge_finds_it() {
                 let (y, w) = edge.walk(down, tip, aside).expect("below the first touch");
                 let (at, off) = (fix(down), fix(aside));
                 let (limit, kept) = (arms.limit(off), tip.map(fix));
-                let (found, open, _) = arms.search(at, kept, limit, off);
+                let (found, open, _) = arms.search(at, kept, limit, off, &Cell::new(0));
                 let wrong =
                     |found: f64, open: f64| (found - y).abs() > 1e-7 || (open - w).abs() > 1e-9;
                 let what = format!("block {blocks}, {down} down, {aside} aside, tip {tip:?}");
@@ -857,7 +864,10 @@ fn a_resident_tells_how_often_it_searched_in_full() {
         let took = tally::take();
         let told = |world: &mut PhysicsWorld| {
             world
-                .with_participant_mut::<SplitBlockParticipant, _>(0, |b| b.searched_in_full())
+                .with_participant_mut::<SplitBlockParticipant, _>(0, |b| {
+                    assert_eq!(b.searched_by_halving(), 0);
+                    b.searched_in_full()
+                })
                 .expect("the block")
         };
         println!(
@@ -877,6 +887,273 @@ fn a_resident_tells_how_often_it_searched_in_full() {
     }
 }
 
+/// A search for a contact that closing in leaves open halves, and the step and the block in its world
+/// both say how often. Here closing in is switched off, so that every search ends that way.
+#[test]
+fn a_contact_found_by_halving_is_counted() {
+    let arms = with_ball(&usual(ratio(24, 100)), ratio(185, 10_000)).expect("the usual block");
+    let fall = SplitFall::new(&arms, ratio(981, 100), ratio(1, 480)).expect("a short substep");
+    for only in [false, true] {
+        let mut ball = fall.start(arms.first_touch() - ratio(1, 1000), ratio(17, 10));
+        ball.across = ratio(1, 1000);
+        let _ = tally::take();
+        tally::halve_only(only);
+        let mut said = 0;
+        for _ in 0..60 {
+            said += fall.step(&mut ball, [Fix128::ZERO; 3]).halved;
+        }
+        tally::halve_only(false);
+        let took = tally::take();
+        println!(
+            "closing in off {only}: {said} by halving of {}",
+            took.searches
+        );
+        assert!(took.searches > 1000 && took.read_off > 100, "{took:?}");
+        // a contact at the end of a piece is no search that closes in
+        assert!(if only {
+            said > 1000 && said <= took.searches
+        } else {
+            said == 0
+        });
+    }
+
+    let config = usual(ratio(24, 100));
+    let place = Vec3Fix::new(
+        Fix128::ZERO,
+        ratio(1, 200) - arms.first_touch(),
+        Fix128::ZERO,
+    );
+    let mut world = PhysicsWorld::new(PhysicsConfig {
+        substeps: 8,
+        gravity: Vec3Fix::new(Fix128::ZERO, -ratio(981, 100), Fix128::ZERO),
+        ..PhysicsConfig::default()
+    });
+    let mut body = RigidBody::new_dynamic(place, arms.mass());
+    body.velocity = Vec3Fix::new(Fix128::ZERO, -ratio(17, 10), Fix128::ZERO);
+    let index = world.add_body_with_radius(body, arms.radius());
+    let id = world.body_stable_id(index).expect("an id");
+    let mut resident = SplitBlockParticipant::new(&config, Vec3Fix::ZERO).expect("in limits");
+    resident
+        .add_ball(id, arms.mass(), arms.radius(), place)
+        .expect("within limits");
+    world.add_participant_typed(resident).expect("register");
+    tally::halve_only(true);
+    for _ in 0..6 {
+        world.step(ratio(1, 60)).expect("a step that is taken");
+    }
+    tally::halve_only(false);
+    let told = world
+        .with_participant_mut::<SplitBlockParticipant, _>(0, |b| b.searched_by_halving())
+        .expect("the block");
+    println!("the block in a world: {told} by halving");
+    assert!(told > 100);
+}
+
+/// oracle: the two searches the step did for every contact before, one with the tip kept and one in
+/// balance. The same contact comes out where it is read off. From the slit's start down both start
+/// from the same ends, so it is the same to the last bit. Above it a search stops within 2⁻³² of the
+/// lean, `near`. The opening is then off by `near · R`, contact and tip by `near · (R + C)`, and what
+/// the arms hold and press with, a power of the opening of at most 2, by `4 near` of itself.
+#[test]
+fn a_contact_read_off_is_the_one_both_searches_find() {
+    let near = Fix128::from_raw(0, 1 << 32);
+    let zero = Fix128::ZERO;
+    let mut dice = Dice(20_270_105);
+    let kinds = [
+        "going, in the slit",
+        "going, centre above it",
+        "at rest, slit",
+        "going, face",
+        "at rest, face",
+        "going, where the slit begins",
+        "going, centre above the top",
+    ];
+    let (mut of_kind, mut aside_of) = ([0_u32; 7], [0_u32; 7]);
+    let (mut blocks, mut read, mut worst) = (0_u32, 0_u32, [zero; 4]);
+    while of_kind.iter().any(|n| *n < 300) {
+        assert!(blocks < 20_000, "{of_kind:?}");
+        let arm = dice.roll(4000, 20_000);
+        let notch = dice.roll(1000, arm * 19 / 20);
+        let notch_depth = notch * dice.roll(30, 400) / 100;
+        let config = SplitBlockConfig {
+            arm: ratio(arm, 1_000_000),
+            notch: ratio(notch, 1_000_000),
+            notch_depth: ratio(notch_depth, 1_000_000),
+            cut: ratio(notch_depth + arm * dice.roll(6, 15), 1_000_000),
+            height: Fix128::from_int(4),
+            stiffness: Fix128::from_int(dice.roll(1, 70) * 1_000_000_000),
+            toughness: Fix128::from_int(dice.roll(50, 2000)),
+            ..usual(zero)
+        };
+        let radius = ratio(notch * dice.roll(102, 600) / 100, 1_000_000);
+        let Some(arms) = with_ball(&config, radius) else {
+            continue;
+        };
+        blocks += 1;
+        let aside = if blocks % 4 == 0 {
+            zero
+        } else {
+            config.notch * ratio(dice.roll(1, 999), 1000)
+        };
+        let count = Cell::new(0);
+        let Some(slit) = arms.in_the_slit(aside, &count) else {
+            continue;
+        };
+        if aside.is_zero() {
+            assert_eq!(arms.slit, Some(slit));
+        }
+        for i in 0..20 {
+            // half of them about the notch's end, where the contact changes its piece
+            let down = if i % 2 == 0 {
+                config.notch_depth - radius * ratio(dice.roll(-100, 1000), 1000)
+            } else {
+                config.notch_depth
+                    + (config.cut - config.notch_depth) * ratio(dice.roll(0, 999), 1000)
+            };
+            let first = -radius;
+            if down <= first {
+                continue;
+            }
+            let place = [aside, first];
+            let searched = arms.grip(down, config.cut, place, None, &count);
+            let _ = tally::take();
+            let found = arms.grip(down, config.cut, place, Some(&slit), &count);
+            let took = tally::take();
+            read += took.read_off;
+            let balanced = arms.balanced_tip(down, aside, None, &count);
+            let told = arms.balanced_tip(down, aside, Some(&slit), &count);
+            let goes = searched.tip > config.cut;
+            let (depth, ..) = arms.search(
+                down,
+                if goes { None } else { Some(config.cut) },
+                arms.limit(aside),
+                aside,
+                &count,
+            );
+            // where the slit begins the lean jumps, and a contact stays there for a stretch of the way
+            let corner = (depth - config.notch_depth).abs() < ratio(1, 1_000_000_000_000);
+            let kind = match (goes, depth >= config.notch_depth) {
+                (true, below) if down.is_negative() && (corner || below) => 6,
+                (true, _) if corner => 5,
+                (true, true) => usize::from(down < config.notch_depth),
+                (false, true) => 2,
+                (true, false) => 3,
+                (false, false) => 4,
+            };
+            of_kind[kind] += 1;
+            aside_of[kind] += u32::from(!aside.is_zero());
+            let what = format!(
+                "block {blocks}, {}, {down:?} down, {aside:?} aside",
+                kinds[kind]
+            );
+            // a tip within a hair of balance is searched for as before
+            let hair = (balanced - config.cut).abs() < ratio(2, 1_000_000_000);
+            assert!(
+                hair || took.read_off == u32::from(matches!(kind, 0 | 1 | 5)),
+                "{what}: {took:?}"
+            );
+            assert!(
+                hair || took.searches == [0, 0, 1, 2, 1, 0, 2][kind],
+                "{what}: {took:?}"
+            );
+            assert_eq!(goes, found.tip > config.cut, "{what}");
+            if kind != 1 {
+                assert_eq!(found, searched, "{what}");
+            }
+            let long = near * (radius + slit.arm);
+            assert!(
+                (told - balanced).abs() <= long,
+                "{what}: {told:?}, not {balanced:?}"
+            );
+            for (i, (a, b, most)) in [
+                (found.lean, searched.lean, near),
+                (found.tip, searched.tip, long),
+                (
+                    found.energy,
+                    searched.energy,
+                    near.double().double() * searched.energy,
+                ),
+                (
+                    found.press,
+                    searched.press,
+                    near.double().double() * searched.press,
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert!(
+                    (a - b).abs() <= most,
+                    "{what}, figure {i}: {a:?}, not {b:?}"
+                );
+                worst[i] = worst[i].max((a - b).abs());
+            }
+        }
+        assert_eq!(count.get(), 0, "block {blocks}: halved");
+    }
+    println!(
+        "{blocks} blocks, contacts {kinds:?} {of_kind:?}, of them aside {aside_of:?}, read off {read}, \
+         lean, tip, energy, press off by {worst:?} at most"
+    );
+    assert!(aside_of.iter().all(|n| *n > 100), "{aside_of:?}");
+    assert!(read >= 600);
+}
+
+/// oracle: with `λ` the lean and `C` the arm in balance, `3 W / 2 = λ C`, `W = R / √(1 + λ²)` and
+/// `C² = reach · W` in the slit in the middle. At 10 MPa that is a lean of 1.9011 and an arm of
+/// 0.3673 R, too short to be read off, at 20 MPa 1.6768 and 0.4582 R. So every contact of the softer
+/// block is searched for, as before, in the middle and aside.
+#[test]
+fn a_short_arm_in_balance_is_never_read_off() {
+    for (mega, lean, arm, reads) in [(10, 19_011, 3673, false), (20, 16_768, 4582, true)] {
+        let config = SplitBlockConfig {
+            arm: ratio(1, 1000),
+            height: Fix128::ONE,
+            notch: ratio(9, 10_000),
+            notch_depth: ratio(2, 1000),
+            cut: ratio(2, 10),
+            stiffness: Fix128::from_int(mega * 1_000_000),
+            toughness: Fix128::from_int(620),
+            ..usual(Fix128::ZERO)
+        };
+        let arms = with_ball(&config, ratio(12, 1000)).expect("within limits");
+        let limit = arms.limit(Fix128::ZERO);
+        let halved = Cell::new(0);
+        let (_, open, found) = arms.search(config.notch_depth, None, limit, Fix128::ZERO, &halved);
+        let near = ratio(1, 10_000);
+        assert!(
+            (found - ratio(lean, 10_000)).abs() < near,
+            "{mega}: {found:?}"
+        );
+        let share = arms.block.balance(open) / arms.radius;
+        assert!(
+            (share - ratio(arm, 10_000)).abs() < near,
+            "{mega}: {share:?}"
+        );
+        for aside in [Fix128::ZERO, ratio(1, 100_000)] {
+            assert_eq!(arms.in_the_slit(aside, &halved).is_some(), reads, "{mega}");
+        }
+        for across in [Fix128::ZERO, ratio(1, 100_000)] {
+            let fall = SplitFall::new(&arms, ratio(981, 100), ratio(1, 480)).expect("short");
+            // past where the fresh crack starts to go
+            let mut ball = fall.start(config.cut, Fix128::ONE);
+            ball.at = SplitPlace::In;
+            ball.across = across;
+            let _ = tally::take();
+            for _ in 0..8 {
+                let _ = fall.step(&mut ball, [Fix128::ZERO; 3]);
+            }
+            let took = tally::take();
+            println!(
+                "{mega} MPa, {across:?} aside: {} looks, {} read off",
+                took.searches, took.read_off
+            );
+            assert!(took.in_balance + took.read_off > 0, "{mega}: {took:?}");
+            assert_eq!(took.read_off > 0, reads, "{mega}: {took:?}");
+        }
+    }
+}
+
 /// What a frame is charged for covers every frame of a list: the usual block and random ones, a ball
 /// that is thrown, pushed, set down by hand, both, off the middle, and sliding along. The list shows
 /// the largest it found and no bound: a rarer frame may take more.
@@ -886,8 +1163,9 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
     let mut dice = Dice(20_270_104);
     let mut red = Vec::new();
     for substeps in [4, 5, 6, 8] {
-        let paid = looks_paid(usize::try_from(substeps).expect("a few"));
-        let (mut blocks, mut frames, mut most, mut in_full) = (0, 0, 0, 0);
+        let count = usize::try_from(substeps).expect("a few");
+        let (paid, reads) = (looks_paid(count), reads_paid(count));
+        let (mut blocks, mut frames, mut most, mut in_full, mut read) = (0, 0, 0, 0, 0);
         let mut of_kind = [0_u32; 6];
         while blocks < 60 {
             let page = blocks % 2 == 0;
@@ -946,12 +1224,14 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
                 let took = tally::take();
                 of_kind[kind] = of_kind[kind].max(took.searches);
                 most = most.max(took.searches);
+                read = read.max(took.read_off);
                 in_full += took.in_full;
                 frames += 1;
             }
         }
         println!(
-            "{substeps} substeps: {most} looks at most over {frames} frames, {paid} paid, {in_full} \
+            "{substeps} substeps: {most} looks and {read} read off, the largest found over {frames} \
+             frames, {paid} and {reads} paid, {in_full} \
              ends searched in full, thrown, pushed, by hand, both, off the middle, along {of_kind:?}"
         );
         assert_eq!(frames, 2400);
@@ -964,6 +1244,11 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
         if usize::try_from(most).expect("a count") > paid {
             red.push(format!("{substeps} substeps: {most} looks, {paid} paid"));
         }
+        if read == 0 || usize::try_from(read).expect("a count") > reads {
+            red.push(format!(
+                "{substeps} substeps: {read} read off, {reads} paid"
+            ));
+        }
     }
     assert!(red.is_empty(), "{red:#?}");
 }
@@ -974,8 +1259,8 @@ fn no_frame_of_the_list_takes_more_looks_than_are_paid() {
 fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
     struct Count {
         print: bool,
-        /// Group, substeps, frames, most looks and the frame that took them.
-        groups: Vec<(&'static str, i64, usize, u32, Option<Frame>)>,
+        /// Group, substeps, frames, most looks and the frame that took them, most read off.
+        groups: Vec<(&'static str, i64, usize, u32, Option<Frame>, u32)>,
     }
     impl Watch for Count {
         fn step(&mut self, work: &mut dyn FnMut()) {
@@ -987,7 +1272,7 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
             if self.print {
                 let (friction, other) = frame.drop;
                 println!(
-                    "looks\t{}\t{}\t{friction}\t{other}\t{}\t{}\t{state:016x}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    "looks\t{}\t{}\t{friction}\t{other}\t{}\t{}\t{state:016x}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                     frame.group,
                     frame.substeps,
                     frame.frame,
@@ -997,14 +1282,17 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
                     took.in_balance,
                     took.contact.looks,
                     took.ways_up,
-                    took.parts
+                    took.parts,
+                    took.read_off
                 );
             }
             if self.groups.last().map(|g| (g.0, g.1)) != Some((frame.group, frame.substeps)) {
-                self.groups.push((frame.group, frame.substeps, 0, 0, None));
+                self.groups
+                    .push((frame.group, frame.substeps, 0, 0, None, 0));
             }
             let group = self.groups.last_mut().expect("just there");
             group.2 += 1;
+            group.5 = group.5.max(took.read_off);
             if took.searches > group.3 {
                 (group.3, group.4) = (took.searches, Some(frame));
             }
@@ -1024,10 +1312,12 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
         36,
         "nine groups at four counts of substeps"
     );
-    for (group, substeps, frames, most, at) in count.groups {
-        let paid = looks_paid(usize::try_from(substeps).expect("a few"));
+    for (group, substeps, frames, most, at, read) in count.groups {
+        let count = usize::try_from(substeps).expect("a few");
+        let (paid, reads) = (looks_paid(count), reads_paid(count));
         println!(
-            "paid\t{substeps}\t{paid}\t{group}: {most} looks at most over {frames} frames, {at:?}"
+            "paid\t{substeps}\t{paid}\t{reads}\t{group}: {most} looks and {read} read off, the largest \
+             found over {frames} frames, {at:?}"
         );
         assert!(
             frames >= 60 && most > 100,
@@ -1036,6 +1326,10 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
         assert!(
             usize::try_from(most).expect("a count") <= paid,
             "{group}: {most}"
+        );
+        assert!(
+            usize::try_from(read).expect("a count") <= reads,
+            "{group}: {read} read off"
         );
     }
 }
