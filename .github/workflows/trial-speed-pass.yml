@@ -1,6 +1,6 @@
 name: Trial, speed pass between balls
-# Compares the changed contact between balls with the recorded behaviour before the change. Bars of
-# the second change (the speed given back) are expected to fail until it is in.
+# Compares the changed contact between balls with the recorded behaviour before the change. Every
+# bar is expected to hold; recorded results with touching balls move.
 on:
   push:
     branches: ['wip/20270103-speed-pass-balls']
