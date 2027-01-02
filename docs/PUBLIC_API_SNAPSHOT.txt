@@ -21985,6 +21985,443 @@ pub fn alice_physics_core::spherical_terrain::SurfaceHeight::height(&self, [f32;
 impl<F: core::ops::function::Fn([f32; 3]) -> f32 + core::marker::Send + core::marker::Sync> alice_physics_core::spherical_terrain::SurfaceHeight for F
 pub fn F::height(&self, [f32; 3]) -> f32
 pub fn alice_physics_core::spherical_terrain::central_gravity([f32; 3], f32, [f32; 3]) -> [f32; 3]
+pub mod alice_physics_core::split_block
+#[non_exhaustive] pub enum alice_physics_core::split_block::SplitBlockError
+pub alice_physics_core::split_block::SplitBlockError::Arm
+pub alice_physics_core::split_block::SplitBlockError::Bent
+pub alice_physics_core::split_block::SplitBlockError::Closing
+pub alice_physics_core::split_block::SplitBlockError::Deep
+pub alice_physics_core::split_block::SplitBlockError::Density
+pub alice_physics_core::split_block::SplitBlockError::Depth
+pub alice_physics_core::split_block::SplitBlockError::Friction
+pub alice_physics_core::split_block::SplitBlockError::Gravity
+pub alice_physics_core::split_block::SplitBlockError::Height
+pub alice_physics_core::split_block::SplitBlockError::Listed
+pub alice_physics_core::split_block::SplitBlockError::Mass
+pub alice_physics_core::split_block::SplitBlockError::Notch
+pub alice_physics_core::split_block::SplitBlockError::Place
+pub alice_physics_core::split_block::SplitBlockError::Radius
+pub alice_physics_core::split_block::SplitBlockError::Short
+pub alice_physics_core::split_block::SplitBlockError::Stiffness
+pub alice_physics_core::split_block::SplitBlockError::Strength
+pub alice_physics_core::split_block::SplitBlockError::Substep
+pub alice_physics_core::split_block::SplitBlockError::Through
+pub alice_physics_core::split_block::SplitBlockError::Toughness
+pub alice_physics_core::split_block::SplitBlockError::Weak
+impl alice_physics_core::split_block::SplitBlockError
+pub const fn alice_physics_core::split_block::SplitBlockError::word(self) -> core::option::Option<&'static str>
+impl core::clone::Clone for alice_physics_core::split_block::SplitBlockError
+pub fn alice_physics_core::split_block::SplitBlockError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitBlockError
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitBlockError
+pub fn alice_physics_core::split_block::SplitBlockError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::split_block::SplitBlockError
+impl core::fmt::Debug for alice_physics_core::split_block::SplitBlockError
+pub fn alice_physics_core::split_block::SplitBlockError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::split_block::SplitBlockError
+pub fn alice_physics_core::split_block::SplitBlockError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitBlockError
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitBlockError
+impl core::marker::Freeze for alice_physics_core::split_block::SplitBlockError
+impl core::marker::Send for alice_physics_core::split_block::SplitBlockError
+impl core::marker::Sync for alice_physics_core::split_block::SplitBlockError
+impl core::marker::Unpin for alice_physics_core::split_block::SplitBlockError
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitBlockError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitBlockError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitBlockError
+#[non_exhaustive] pub enum alice_physics_core::split_block::SplitOutside
+pub alice_physics_core::split_block::SplitOutside::Aside
+pub alice_physics_core::split_block::SplitOutside::Balance
+pub alice_physics_core::split_block::SplitOutside::End
+pub alice_physics_core::split_block::SplitOutside::Fast
+pub alice_physics_core::split_block::SplitOutside::Gravity
+pub alice_physics_core::split_block::SplitOutside::Pushed
+pub alice_physics_core::split_block::SplitOutside::Shut
+pub alice_physics_core::split_block::SplitOutside::Substep
+impl alice_physics_core::split_block::SplitOutside
+pub const fn alice_physics_core::split_block::SplitOutside::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::split_block::SplitOutside
+pub fn alice_physics_core::split_block::SplitOutside::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitOutside
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitOutside
+pub fn alice_physics_core::split_block::SplitOutside::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitOutside
+pub fn alice_physics_core::split_block::SplitOutside::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitOutside
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitOutside
+impl core::marker::Freeze for alice_physics_core::split_block::SplitOutside
+impl core::marker::Send for alice_physics_core::split_block::SplitOutside
+impl core::marker::Sync for alice_physics_core::split_block::SplitOutside
+impl core::marker::Unpin for alice_physics_core::split_block::SplitOutside
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitOutside
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitOutside
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitOutside
+pub enum alice_physics_core::split_block::SplitPlace
+pub alice_physics_core::split_block::SplitPlace::Free
+pub alice_physics_core::split_block::SplitPlace::Held
+pub alice_physics_core::split_block::SplitPlace::In
+pub alice_physics_core::split_block::SplitPlace::Jammed
+pub alice_physics_core::split_block::SplitPlace::JammedAside
+pub alice_physics_core::split_block::SplitPlace::Missed
+pub alice_physics_core::split_block::SplitPlace::Off
+pub alice_physics_core::split_block::SplitPlace::Through
+impl alice_physics_core::split_block::SplitPlace
+pub const fn alice_physics_core::split_block::SplitPlace::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::split_block::SplitPlace
+pub fn alice_physics_core::split_block::SplitPlace::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitPlace
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitPlace
+pub fn alice_physics_core::split_block::SplitPlace::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitPlace
+pub fn alice_physics_core::split_block::SplitPlace::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitPlace
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitPlace
+impl core::marker::Freeze for alice_physics_core::split_block::SplitPlace
+impl core::marker::Send for alice_physics_core::split_block::SplitPlace
+impl core::marker::Sync for alice_physics_core::split_block::SplitPlace
+impl core::marker::Unpin for alice_physics_core::split_block::SplitPlace
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitPlace
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitPlace
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitPlace
+#[non_exhaustive] pub enum alice_physics_core::split_block::SplitReason
+pub alice_physics_core::split_block::SplitReason::Aside
+pub alice_physics_core::split_block::SplitReason::Ball
+pub alice_physics_core::split_block::SplitReason::Coarse
+pub alice_physics_core::split_block::SplitReason::Deep
+pub alice_physics_core::split_block::SplitReason::Gravity
+pub alice_physics_core::split_block::SplitReason::Moved
+pub alice_physics_core::split_block::SplitReason::Range
+pub alice_physics_core::split_block::SplitReason::Scale
+pub alice_physics_core::split_block::SplitReason::Substep
+impl alice_physics_core::split_block::SplitReason
+pub const fn alice_physics_core::split_block::SplitReason::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::split_block::SplitReason
+pub fn alice_physics_core::split_block::SplitReason::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitReason
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitReason
+pub fn alice_physics_core::split_block::SplitReason::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitReason
+pub fn alice_physics_core::split_block::SplitReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::split_block::SplitReason
+pub fn alice_physics_core::split_block::SplitReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitReason
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitReason
+impl core::marker::Freeze for alice_physics_core::split_block::SplitReason
+impl core::marker::Send for alice_physics_core::split_block::SplitReason
+impl core::marker::Sync for alice_physics_core::split_block::SplitReason
+impl core::marker::Unpin for alice_physics_core::split_block::SplitReason
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitReason
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitReason
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitReason
+pub struct alice_physics_core::split_block::SplitArms
+impl alice_physics_core::split_block::SplitArms
+pub const alice_physics_core::split_block::SplitArms::MAX_MISS: alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::coarse_miss(&self, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::deepest_by_hand(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::down(&self, &alice_physics_core::split_block::SplitTouch) -> core::option::Option<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::split_block::SplitArms::falls_apart(&self, &alice_physics_core::split_block::SplitTouch) -> core::option::Option<alice_physics_core::split_block::SplitRest>
+pub fn alice_physics_core::split_block::SplitArms::fastest(&self, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::split_block::SplitArms::first_touch(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::held(&self, &alice_physics_core::split_block::SplitTouch) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::jams(&self) -> bool
+pub const fn alice_physics_core::split_block::SplitArms::mass(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::may_let_go(&self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> bool
+pub fn alice_physics_core::split_block::SplitArms::near_balance(&self, alice_physics_core::math::Fix128) -> bool
+pub fn alice_physics_core::split_block::SplitArms::press(&self, &alice_physics_core::split_block::SplitTouch) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::split_block::SplitArms::radius(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::rubbed_down(&self, &alice_physics_core::split_block::SplitTouch) -> core::option::Option<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::split_block::SplitArms::rubbed_up(&self, &alice_physics_core::split_block::SplitTouch) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitArms::touch(&self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::split_block::SplitTouch>
+pub fn alice_physics_core::split_block::SplitArms::up(&self, &alice_physics_core::split_block::SplitTouch) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitArms
+pub fn alice_physics_core::split_block::SplitArms::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitArms
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitArms
+pub fn alice_physics_core::split_block::SplitArms::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitArms
+pub fn alice_physics_core::split_block::SplitArms::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitArms
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitArms
+impl core::marker::Freeze for alice_physics_core::split_block::SplitArms
+impl core::marker::Send for alice_physics_core::split_block::SplitArms
+impl core::marker::Sync for alice_physics_core::split_block::SplitArms
+impl core::marker::Unpin for alice_physics_core::split_block::SplitArms
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitArms
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitArms
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitArms
+pub struct alice_physics_core::split_block::SplitBall
+pub alice_physics_core::split_block::SplitBall::across: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::along: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::at: alice_physics_core::split_block::SplitPlace
+pub alice_physics_core::split_block::SplitBall::down: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::lost: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::others: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::rubbed: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::speed_across: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::speed_along: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::speed_down: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::split: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::store: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBall::tip: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitBall
+pub fn alice_physics_core::split_block::SplitBall::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitBall
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitBall
+pub fn alice_physics_core::split_block::SplitBall::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitBall
+pub fn alice_physics_core::split_block::SplitBall::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitBall
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitBall
+impl core::marker::Freeze for alice_physics_core::split_block::SplitBall
+impl core::marker::Send for alice_physics_core::split_block::SplitBall
+impl core::marker::Sync for alice_physics_core::split_block::SplitBall
+impl core::marker::Unpin for alice_physics_core::split_block::SplitBall
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitBall
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitBall
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitBall
+pub struct alice_physics_core::split_block::SplitBend
+pub alice_physics_core::split_block::SplitBend::depth: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBend::left: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBend::length: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBend::right: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitBend
+pub fn alice_physics_core::split_block::SplitBend::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitBend
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitBend
+pub fn alice_physics_core::split_block::SplitBend::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitBend
+pub fn alice_physics_core::split_block::SplitBend::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitBend
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitBend
+impl core::marker::Freeze for alice_physics_core::split_block::SplitBend
+impl core::marker::Send for alice_physics_core::split_block::SplitBend
+impl core::marker::Sync for alice_physics_core::split_block::SplitBend
+impl core::marker::Unpin for alice_physics_core::split_block::SplitBend
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitBend
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitBend
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitBend
+pub struct alice_physics_core::split_block::SplitBlock
+impl alice_physics_core::split_block::SplitBlock
+pub const fn alice_physics_core::split_block::SplitBlock::config(&self) -> &alice_physics_core::split_block::SplitBlockConfig
+pub fn alice_physics_core::split_block::SplitBlock::new(&alice_physics_core::split_block::SplitBlockConfig) -> core::result::Result<Self, alice_physics_core::split_block::SplitBlockError>
+pub fn alice_physics_core::split_block::SplitBlock::with_ball(&self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::split_block::SplitArms, alice_physics_core::split_block::SplitBlockError>
+impl core::clone::Clone for alice_physics_core::split_block::SplitBlock
+pub fn alice_physics_core::split_block::SplitBlock::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitBlock
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitBlock
+pub fn alice_physics_core::split_block::SplitBlock::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitBlock
+pub fn alice_physics_core::split_block::SplitBlock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitBlock
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitBlock
+impl core::marker::Freeze for alice_physics_core::split_block::SplitBlock
+impl core::marker::Send for alice_physics_core::split_block::SplitBlock
+impl core::marker::Sync for alice_physics_core::split_block::SplitBlock
+impl core::marker::Unpin for alice_physics_core::split_block::SplitBlock
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitBlock
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitBlock
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitBlock
+pub struct alice_physics_core::split_block::SplitBlockConfig
+pub alice_physics_core::split_block::SplitBlockConfig::arm: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::cut: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::density: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::friction: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::height: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::notch: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::notch_depth: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::stiffness: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::strength: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::toughness: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitBlockConfig::width: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitBlockConfig
+pub fn alice_physics_core::split_block::SplitBlockConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitBlockConfig
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitBlockConfig
+pub fn alice_physics_core::split_block::SplitBlockConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitBlockConfig
+pub fn alice_physics_core::split_block::SplitBlockConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitBlockConfig
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitBlockConfig
+impl core::marker::Freeze for alice_physics_core::split_block::SplitBlockConfig
+impl core::marker::Send for alice_physics_core::split_block::SplitBlockConfig
+impl core::marker::Sync for alice_physics_core::split_block::SplitBlockConfig
+impl core::marker::Unpin for alice_physics_core::split_block::SplitBlockConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitBlockConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitBlockConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitBlockConfig
+pub struct alice_physics_core::split_block::SplitBlockParticipant
+impl alice_physics_core::split_block::SplitBlockParticipant
+pub fn alice_physics_core::split_block::SplitBlockParticipant::add_ball(&mut self, u64, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Vec3Fix) -> core::result::Result<(), alice_physics_core::split_block::SplitBlockError>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::arms(&self) -> core::option::Option<&alice_physics_core::split_block::SplitArms>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::ball(&self) -> core::option::Option<&alice_physics_core::split_block::SplitBall>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::bend(&self) -> core::option::Option<alice_physics_core::split_block::SplitBend>
+pub const fn alice_physics_core::split_block::SplitBlockParticipant::block(&self) -> &alice_physics_core::split_block::SplitBlock
+pub fn alice_physics_core::split_block::SplitBlockParticipant::compared(&self) -> bool
+pub fn alice_physics_core::split_block::SplitBlockParticipant::held_energy(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::split_block::SplitBlockParticipant::last_refusal(&self) -> core::option::Option<&alice_physics_core::split_block::SplitRefusal>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::ledger(&self) -> alice_physics_core::split_block::SplitLedger
+pub fn alice_physics_core::split_block::SplitBlockParticipant::listed(&self) -> core::option::Option<u64>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::new(&alice_physics_core::split_block::SplitBlockConfig, alice_physics_core::math::Vec3Fix) -> core::result::Result<Self, alice_physics_core::split_block::SplitBlockError>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::outside(&self) -> core::option::Option<alice_physics_core::split_block::SplitOutside>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::remove_ball(&mut self, u64) -> bool
+pub const fn alice_physics_core::split_block::SplitBlockParticipant::searched_by_halving(&self) -> u64
+pub const fn alice_physics_core::split_block::SplitBlockParticipant::searched_in_full(&self) -> u64
+pub const fn alice_physics_core::split_block::SplitBlockParticipant::tip(&self) -> alice_physics_core::math::Fix128
+impl alice_physics_core::world_participant::Participant for alice_physics_core::split_block::SplitBlockParticipant
+pub fn alice_physics_core::split_block::SplitBlockParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::split_block::SplitBlockParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::split_block::SplitBlockParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::split_block::SplitBlockParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::split_block::SplitBlockParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::split_block::SplitBlockParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::split_block::SplitBlockParticipant
+pub fn alice_physics_core::split_block::SplitBlockParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::split_block::SplitBlockParticipant
+pub fn alice_physics_core::split_block::SplitBlockParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::split_block::SplitBlockParticipant
+impl core::marker::Send for alice_physics_core::split_block::SplitBlockParticipant
+impl core::marker::Sync for alice_physics_core::split_block::SplitBlockParticipant
+impl core::marker::Unpin for alice_physics_core::split_block::SplitBlockParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitBlockParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitBlockParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitBlockParticipant
+pub struct alice_physics_core::split_block::SplitFall
+impl alice_physics_core::split_block::SplitFall
+pub fn alice_physics_core::split_block::SplitFall::new(&alice_physics_core::split_block::SplitArms, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::split_block::SplitBlockError>
+pub fn alice_physics_core::split_block::SplitFall::put(&self, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::split_block::SplitBall>
+pub const fn alice_physics_core::split_block::SplitFall::start(&self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> alice_physics_core::split_block::SplitBall
+pub fn alice_physics_core::split_block::SplitFall::step(&self, &mut alice_physics_core::split_block::SplitBall, [alice_physics_core::math::Fix128; 3]) -> alice_physics_core::split_block::SplitSaid
+pub fn alice_physics_core::split_block::SplitFall::store(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::split_block::SplitFall::total(&self, &alice_physics_core::split_block::SplitBall) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitFall
+pub fn alice_physics_core::split_block::SplitFall::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitFall
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitFall
+pub fn alice_physics_core::split_block::SplitFall::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitFall
+pub fn alice_physics_core::split_block::SplitFall::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitFall
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitFall
+impl core::marker::Freeze for alice_physics_core::split_block::SplitFall
+impl core::marker::Send for alice_physics_core::split_block::SplitFall
+impl core::marker::Sync for alice_physics_core::split_block::SplitFall
+impl core::marker::Unpin for alice_physics_core::split_block::SplitFall
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitFall
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitFall
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitFall
+pub struct alice_physics_core::split_block::SplitLedger
+pub alice_physics_core::split_block::SplitLedger::lost: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitLedger::others: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitLedger::rubbed: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitLedger::split: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitLedger
+pub fn alice_physics_core::split_block::SplitLedger::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitLedger
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitLedger
+pub fn alice_physics_core::split_block::SplitLedger::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::split_block::SplitLedger
+pub fn alice_physics_core::split_block::SplitLedger::default() -> Self
+impl core::fmt::Debug for alice_physics_core::split_block::SplitLedger
+pub fn alice_physics_core::split_block::SplitLedger::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitLedger
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitLedger
+impl core::marker::Freeze for alice_physics_core::split_block::SplitLedger
+impl core::marker::Send for alice_physics_core::split_block::SplitLedger
+impl core::marker::Sync for alice_physics_core::split_block::SplitLedger
+impl core::marker::Unpin for alice_physics_core::split_block::SplitLedger
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitLedger
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitLedger
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitLedger
+pub struct alice_physics_core::split_block::SplitRefusal
+pub alice_physics_core::split_block::SplitRefusal::ball: u64
+pub alice_physics_core::split_block::SplitRefusal::reason: alice_physics_core::split_block::SplitReason
+impl core::clone::Clone for alice_physics_core::split_block::SplitRefusal
+pub fn alice_physics_core::split_block::SplitRefusal::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitRefusal
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitRefusal
+pub fn alice_physics_core::split_block::SplitRefusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitRefusal
+pub fn alice_physics_core::split_block::SplitRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitRefusal
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitRefusal
+impl core::marker::Freeze for alice_physics_core::split_block::SplitRefusal
+impl core::marker::Send for alice_physics_core::split_block::SplitRefusal
+impl core::marker::Sync for alice_physics_core::split_block::SplitRefusal
+impl core::marker::Unpin for alice_physics_core::split_block::SplitRefusal
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitRefusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitRefusal
+pub struct alice_physics_core::split_block::SplitRest
+pub alice_physics_core::split_block::SplitRest::lost: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitRest::split: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitRest
+pub fn alice_physics_core::split_block::SplitRest::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitRest
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitRest
+pub fn alice_physics_core::split_block::SplitRest::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitRest
+pub fn alice_physics_core::split_block::SplitRest::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitRest
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitRest
+impl core::marker::Freeze for alice_physics_core::split_block::SplitRest
+impl core::marker::Send for alice_physics_core::split_block::SplitRest
+impl core::marker::Sync for alice_physics_core::split_block::SplitRest
+impl core::marker::Unpin for alice_physics_core::split_block::SplitRest
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitRest
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitRest
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitRest
+pub struct alice_physics_core::split_block::SplitSaid
+pub alice_physics_core::split_block::SplitSaid::halved: u32
+pub alice_physics_core::split_block::SplitSaid::in_full: u32
+pub alice_physics_core::split_block::SplitSaid::shut: bool
+impl core::clone::Clone for alice_physics_core::split_block::SplitSaid
+pub fn alice_physics_core::split_block::SplitSaid::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitSaid
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitSaid
+pub fn alice_physics_core::split_block::SplitSaid::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::split_block::SplitSaid
+pub fn alice_physics_core::split_block::SplitSaid::default() -> Self
+impl core::fmt::Debug for alice_physics_core::split_block::SplitSaid
+pub fn alice_physics_core::split_block::SplitSaid::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitSaid
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitSaid
+impl core::marker::Freeze for alice_physics_core::split_block::SplitSaid
+impl core::marker::Send for alice_physics_core::split_block::SplitSaid
+impl core::marker::Sync for alice_physics_core::split_block::SplitSaid
+impl core::marker::Unpin for alice_physics_core::split_block::SplitSaid
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitSaid
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitSaid
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitSaid
+pub struct alice_physics_core::split_block::SplitTouch
+pub alice_physics_core::split_block::SplitTouch::arm: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitTouch::depth: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitTouch::lean: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitTouch::open: alice_physics_core::math::Fix128
+pub alice_physics_core::split_block::SplitTouch::tip: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::split_block::SplitTouch
+pub fn alice_physics_core::split_block::SplitTouch::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::split_block::SplitTouch
+impl core::cmp::PartialEq for alice_physics_core::split_block::SplitTouch
+pub fn alice_physics_core::split_block::SplitTouch::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::split_block::SplitTouch
+pub fn alice_physics_core::split_block::SplitTouch::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::split_block::SplitTouch
+impl core::marker::StructuralPartialEq for alice_physics_core::split_block::SplitTouch
+impl core::marker::Freeze for alice_physics_core::split_block::SplitTouch
+impl core::marker::Send for alice_physics_core::split_block::SplitTouch
+impl core::marker::Sync for alice_physics_core::split_block::SplitTouch
+impl core::marker::Unpin for alice_physics_core::split_block::SplitTouch
+impl core::marker::UnsafeUnpin for alice_physics_core::split_block::SplitTouch
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::split_block::SplitTouch
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::split_block::SplitTouch
+pub const alice_physics_core::split_block::SPLIT_BLOCK_OBS_DOWN: u32
+pub const alice_physics_core::split_block::SPLIT_BLOCK_OBS_TIP: u32
+pub const alice_physics_core::split_block::SPLIT_BLOCK_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
+pub const fn alice_physics_core::split_block::looks_paid(usize) -> usize
+pub const fn alice_physics_core::split_block::reads_paid(usize) -> usize
 pub mod alice_physics_core::static_collider
 pub enum alice_physics_core::static_collider::StaticCollider
 pub alice_physics_core::static_collider::StaticCollider::HeightField(alice_physics_core::heightfield::HeightField)
@@ -25961,6 +26398,16 @@ pub fn alice_physics_core::soft_block::SoftBlockParticipant::semantics_id(&self)
 pub fn alice_physics_core::soft_block::SoftBlockParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::soft_block::SoftBlockParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::soft_block::SoftBlockParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::split_block::SplitBlockParticipant
+pub fn alice_physics_core::split_block::SplitBlockParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::split_block::SplitBlockParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::split_block::SplitBlockParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::split_block::SplitBlockParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::split_block::SplitBlockParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::split_block::SplitBlockParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::split_block::SplitBlockParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::thermal::ThermalModifier
 pub fn alice_physics_core::thermal::ThermalModifier::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::thermal::ThermalModifier::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

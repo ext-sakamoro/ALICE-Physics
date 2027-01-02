@@ -32,6 +32,7 @@ include = [
     "/tests/fixtures/*.bin",
     "/tests/fixtures/*.bits",
     "/tests/fixtures/fix128_reference.txt",
+    "/tests/data/*.tsv",
     "/examples/*.rs",
     "/benches/*.rs",
     "/include/alice_physics.h",

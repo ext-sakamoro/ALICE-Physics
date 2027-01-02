@@ -14,7 +14,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 33 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 34 |
 | standalone | a Rust API that only examples call | 115 |
 | unused | no caller outside tests | 1 |
 
@@ -57,7 +57,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `sensors` | world API | 0 / 19 / 0 / 11 / 0 | — |
 | `shape` | world API (step 4 of 11 items) | 4 / 7 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `shape_raycast` | world API | 0 / 44 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
-| `solver` | world API (step 78 of 253 items) | 78 / 146 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
+| `solver` | world API (step 78 of 254 items) | 78 / 147 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `atom_box` | binding | 0 / 0 / 35 / 2 / 0 | WebAssembly |
@@ -86,6 +86,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `smoke_plume` | binding | 0 / 0 / 48 / 16 / 0 | WebAssembly |
 | `soft_block` | binding | 0 / 0 / 27 / 7 / 0 | WebAssembly |
 | `spatial` | binding | 0 / 0 / 7 / 0 / 0 | WebAssembly |
+| `split_block` | binding | 0 / 0 / 61 / 17 / 0 | WebAssembly |
 | `surface_tension_csf` | binding | 0 / 0 / 5 / 3 / 0 | WebAssembly |
 | `turbulence` | binding | 0 / 0 / 29 / 5 / 0 | WebAssembly |
 | `vehicle_dynamics` | binding | 0 / 0 / 86 / 48 / 0 | WebAssembly |

@@ -17,7 +17,7 @@ crate has today.
 | `docs/coverage/engine.toml` | 153 | 60 | 10 | 7 | 70 | 6 |
 | `docs/coverage/env.toml` | 152 | 23 | 2 | 4 | 123 | 0 |
 | `docs/coverage/fem.toml` | 137 | 36 | 0 | 6 | 92 | 3 |
-| `docs/coverage/fract.toml` | 112 | 15 | 2 | 4 | 91 | 0 |
+| `docs/coverage/fract.toml` | 112 | 15 | 2 | 6 | 89 | 0 |
 | `docs/coverage/geo.toml` | 125 | 0 | 2 | 0 | 123 | 0 |
 | `docs/coverage/geotech.toml` | 89 | 0 | 2 | 0 | 87 | 0 |
 | `docs/coverage/mat.toml` | 146 | 23 | 13 | 5 | 105 | 0 |
@@ -41,7 +41,7 @@ crate has today.
 | `docs/coverage/stat.toml` | 107 | 0 | 0 | 0 | 107 | 0 |
 | `docs/coverage/struct.toml` | 153 | 34 | 0 | 10 | 109 | 0 |
 | `docs/coverage/therm.toml` | 130 | 20 | 0 | 5 | 105 | 0 |
-| **total** | 4296 | 591 | 74 | 106 | 3513 | 12 |
+| **total** | 4296 | 591 | 74 | 108 | 3511 | 12 |
 
 ## `docs/coverage/acous.toml`
 
@@ -257,7 +257,7 @@ crate has today.
 
 | axis | items | implemented+oracle | implemented-no-oracle | partial | missing | out-of-scope |
 |---|---:|---:|---:|---:|---:|---:|
-| benchmark | 10 | 0 | 0 | 0 | 10 | 0 |
+| benchmark | 10 | 0 | 0 | 1 | 9 | 0 |
 | crack-growth | 9 | 0 | 0 | 0 | 9 | 0 |
 | csg-destruction | 9 | 6 | 1 | 1 | 1 | 0 |
 | cutting | 2 | 0 | 0 | 0 | 2 | 0 |
@@ -267,7 +267,7 @@ crate has today.
 | effect-layer-fracture | 11 | 6 | 0 | 2 | 3 | 0 |
 | erosion-wear | 16 | 3 | 1 | 1 | 11 | 0 |
 | fragmentation | 9 | 0 | 0 | 0 | 9 | 0 |
-| lefm | 13 | 0 | 0 | 0 | 13 | 0 |
+| lefm | 13 | 0 | 0 | 1 | 12 | 0 |
 | phase-field | 7 | 0 | 0 | 0 | 7 | 0 |
 
 ## `docs/coverage/geo.toml`
