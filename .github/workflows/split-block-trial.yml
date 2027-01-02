@@ -31,6 +31,9 @@ jobs:
       - if: always()
         run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_block -- --nocapture --test-threads=4
       - if: always()
+        name: the judge of the times, on recorded ones
+        run: python3 .github/split-block-trial/test_judge.py
+      - if: always()
         name: the step against the reference rows
         run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_split_fall -- --nocapture --test-threads=4
       - if: always()
@@ -238,130 +241,17 @@ jobs:
           cargo build --locked --release --target wasm32-wasip1 --example split_block_step_time
           node --no-warnings /tmp/run.mjs target/wasm32-wasip1/release/examples/split_block_step_time.wasm rows > "$1"
           SH
-          cat > /tmp/judge.py <<'PY'
-          """The time of every frame beside its looks: judge.py <looks> <times> -> red or green, and why."""
-          import sys
-
-          BAR, BUDGET, FEWEST, BESIDE, ROUNDS = 8.0, 7.84, 300, 100, 5
-          # a tenth more since machines differ, or the largest miss rounded up to the next twentieth: the rule of all
-          # weights in src/binding_api.rs
-          HEADROOM = 1.1
-          COUNTS = ("looks", "in full", "in balance", "rounds of them", "ways up", "parts of a way", "read off")
-
-
-          def rows(path, word):
-              with open(path, encoding="utf-8") as file:
-                  return [line.rstrip("\n").split("\t")[1:] for line in file if line.startswith(word + "\t")]
-
-
-          def told(counts):
-              if len(counts) != len(COUNTS):
-                  sys.exit(f"{counts}: not {len(COUNTS)} counts")
-              return ", ".join(f"{n} {what}" for n, what in zip(counts, COUNTS))
-
-
-          def prices(frames, paid, reads):
-              """The cheapest pair of prices (ms), one for a look and one for a contact read off, at which no frame costs
-              more than it pays. What a whole frame is charged is convex in the second: it's closed in on."""
-              def look(off):
-                  return max(0.0, max((f[0] - off * f[6]) / f[1] for f in frames))
-
-              def whole(off):
-                  return look(off) * paid + off * reads
-
-              low, high = 0.0, max((f[0] / f[6] for f in frames if f[6]), default=0.0)
-              for _ in range(80):
-                  a, b = low + (high - low) / 3, high - (high - low) / 3
-                  low, high = (low, b) if whole(a) <= whole(b) else (a, high)
-              off = min((0.0, low, high), key=whole)
-              return look(off), off, whole(off)
-
-
-          def judge(looks_path, times_path):
-              paid, reads = {}, {}
-              for substeps, n, off, _ in rows(looks_path, "paid"):
-                  paid[int(substeps)], reads[int(substeps)] = int(n), int(off)
-              looks = {tuple(r[:5]): r[5:] for r in rows(looks_path, "looks")}
-              groups, reds = {}, []
-              for r in rows(times_path, "time"):
-                  name, held, state, times = tuple(r[:5]), r[5], r[6], [float(t) for t in r[7:]]
-                  if len(times) != ROUNDS:
-                      sys.exit(f"{name}: {len(times)} times")
-                  if name not in looks or looks[name][:2] != [held, state]:
-                      sys.exit(f"{name}: not the frame whose looks were counted")
-                  asked, in_full = int(looks[name][2]), int(looks[name][3])
-                  frame = (sorted(times)[ROUNDS // 2], asked, name, times, in_full, looks[name][2:], int(looks[name][-1]))
-                  groups.setdefault((int(name[1]), name[0]), []).append(frame)
-              judged = sum(len(g) for g in groups.values())
-              if sorted(paid) != [4, 5, 6, 8] or len(groups) != 36 or judged != len(looks):
-                  sys.exit(f"{len(groups)} groups, {judged} frames timed, {len(looks)} counted, paid {paid}")
-              dearest = {}
-              for (substeps, group), frames in groups.items():
-                  over = [f for f in frames if f[0] >= BAR]
-                  costly = [f for f in frames if f[1] + f[6] >= FEWEST]
-                  single = max(frames, key=lambda f: max(f[3]))
-                  print(
-                      f"{substeps} substeps, {group}: {len(frames)} frames judged, {len(costly)} of them for the price, "
-                      f"{sum(f[4] for f in frames)} ends searched in full | largest single time {max(single[3]):.3f} ms in "
-                      f"{single[2][2:]} round {single[3].index(max(single[3])) + 1} | the first round's largest "
-                      f"{max(f[3][0] for f in frames):.3f} ms, its very first frame {frames[0][3][0]:.3f} ms, later "
-                      f"{frames[0][0]:.3f} ms in the middle"
-                  )
-                  for middle, asked, name, times, _, counts, _ in sorted(frames, reverse=True)[:3]:
-                      each = f"{1000 * middle / asked:.2f} us a look" if asked else "no looks"
-                      print(f"    {middle:.3f} ms, {asked} looks, {each}, {name[2:]}: {' '.join(f'{t:.3f}' for t in times)}"
-                            f" | {told(counts)}")
-                  for f in over:
-                      reds.append(f"RED TIME {f[0]:.3f} ms: {' | '.join(f[2])}")
-                  if not costly:
-                      most = max(frames, key=lambda f: f[1] + f[6])
-                      print(f"NONE JUDGED for the price in {group} at {substeps} substeps: the largest found is "
-                            f"{most[1]} looks and {most[6]} read off over {len(frames)} frames")
-                      if (group, substeps) == ("off the middle", 8):
-                          sys.exit("the group that makes the price has no judged frame")
-                  few = [f for f in frames if f[1] and f[1] + f[6] >= BESIDE]
-                  if not costly and few:
-                      print(f"    its own price from {BESIDE} on, not judged: "
-                            f"{HEADROOM * prices(few, paid[substeps], reads[substeps])[2]:.3f} ms over {len(few)} frames")
-                  dearest.setdefault(substeps, []).extend(f for f in frames if f[1] + f[6] >= BESIDE)
-              for substeps in sorted(paid):
-                  beside = dearest[substeps]
-                  frames = [f for f in beside if f[1] + f[6] >= FEWEST]
-                  if not any(f[6] for f in frames) or any(f[1] == 0 for f in frames):
-                      sys.exit(f"{substeps} substeps: no frame with {FEWEST} contacts and one read off, or one without looks")
-                  look, off, whole = prices(frames, paid[substeps], reads[substeps])
-                  for f in sorted(frames, key=lambda f: f[0] / (look * f[1] + off * f[6]), reverse=True)[:5]:
-                      share = f[0] / (look * f[1] + off * f[6])
-                      print(f"dear {share:.4f} of what it pays, {f[0]:.3f} ms, {' | '.join(f[2])} | {told(f[5])}")
-                  from_ = [" | ".join(f[2]) for f in frames if f[0] >= 0.999999 * (look * f[1] + off * f[6])]
-                  whole *= HEADROOM
-                  line = (
-                      f"{whole:.3f} ms at {substeps} substeps with a tenth more, {1000 * look:.3f} us a look, {paid[substeps]} "
-                      f"paid, {1000 * off:.3f} us a contact read off, {reads[substeps]} paid, over {len(frames)} frames, from: "
-                      f"{' ; '.join(from_)}"
-                  )
-                  print("price", line)
-                  more = HEADROOM * prices([f for f in beside if f[1]], paid[substeps], reads[substeps])[2]
-                  print(f"beside it, not judged: {more:.3f} ms over the {len(beside)} frames from {BESIDE} contacts on")
-                  if whole > BUDGET:
-                      reds.append("RED PRICE " + line)
-              print("\n".join(reds) or f"GREEN: {judged} frames judged, {len(groups)} groups")
-              return 1 if reds else 0
-
-
-          if __name__ == "__main__":
-              sys.exit(judge(sys.argv[1], sys.argv[2]))
-          PY
+          cp .github/split-block-trial/judge.py /tmp/judge.py
           node --version
           bash /tmp/wasm.sh /tmp/times.tsv
           grep '^one contact' /tmp/times.tsv
           echo "the slowest machine seen so far took 6.67 us for the contact with the crack going"
           python3 /tmp/judge.py /tmp/looks.tsv /tmp/times.tsv
-      - name: three faults in the timing get the answer they must get
+      - name: two faults in the timing get the answer they must get
         if: always() && steps.judged.outcome != 'skipped'
         run: |
           cat > /tmp/plant.py <<'PY'
-          """Three faults in the timing, each with the answer it must give."""
+          """Two faults in the timing, each with the answer it must give. The one in the price is in test_judge.py."""
           import re
           import subprocess
           import sys
@@ -393,6 +283,9 @@ jobs:
 
 
           def again(r, more):
+              """The step `more` times again, without what pushes the ball in `a_drop`: only for a group that's never pushed."""
+              if r[0] != "off the middle":
+                  sys.exit(f"{r[:5]}: a push that the repeats would leave out")
               here = f'(group, substeps, drop, frame) == ("{r[0]}", {r[1]}, ({r[2]}, {r[3]}), {r[4]})'
               old = "        watch.step(&mut || {\n            for n in 0..substeps {\n"
               new = (
@@ -413,55 +306,28 @@ jobs:
 
 
           off, thrown = dearest("off the middle"), dearest("thrown")
-          # written down before the run: of the frames a price is taken from, the longest that stays a tenth under the bar
-          # three times over, since the next run times it a little differently. Not the dearest against what it pays: that can
-          # be a short frame with almost nothing but contacts read off, and three times that leaves the price under the line.
-          # The fault is planted where the step is called alone, so a frame in a world can't be taken.
-          # A frame pays at least 610 / 518 of its time, so three times over, with the tenth, its price is 3.88 times that or
-          # more: over the line of 7.84 ms from 2.02 ms on. On a machine so fast that none is that long, no frame can show this
-          # fault. That is said by name and stays red, the two other faults are planted all the same
-          sys.path.insert(0, "/tmp")
-          from judge import BAR, FEWEST, prices, rows
-
-          middle = {tuple(r[:5]): sorted(float(t) for t in r[7:])[2] for r in rows("/tmp/times.tsv", "time")}
-          here = [(middle[tuple(r[:5])], int(r[7]), r, None, None, None, int(r[-1])) for r in looks
-                  if r[1] == "8" and int(r[7]) + int(r[-1]) >= FEWEST]
-          paid = next(r for r in rows("/tmp/looks.tsv", "paid") if r[0] == "8")
-          look, read, _ = prices(here, int(paid[1]), int(paid[2]))
-          fits = [f for f in here if f[2] not in (off, thrown) and f[2][0] != "in a world" and 3 * f[0] <= 0.9 * BAR]
-          SHOWS = 2.02
-          dear = max(fits, key=lambda f: f[0], default=None)
-          none = dear is None or dear[0] < SHOWS
-          if none:
-              print(f"no frame can show this fault here: the longest that fits takes {dear[0] if dear else 0.0:.3f} ms, {SHOWS} are needed")
-          else:
-              small = dear[2]
-              print(f"for the price: {' | '.join(small[:5])}, {dear[0]:.3f} ms, {dear[0] / (look * dear[1] + read * dear[6]):.3f} of what it pays")
           FAULTS = [
-              ("the step off the middle eight times, in every round", off, again(off, 7), "time"),
-              *([] if none else [("the step of a dear frame three times, in every round", small, again(small, 2), "price")]),
-              ("20 ms of waiting in one round", thrown, waits(thrown), "green"),
+              ("the step off the middle eight times, in every round", "planted-step", off, again(off, 7), "time"),
+              ("20 ms of waiting in one round", "planted-wait", thrown, waits(thrown), "green"),
           ]
           _, slow, plain = judged("/tmp/times.tsv")
           print("without a fault:", slow, sorted(plain))
           if slow:
               sys.exit("a frame is over the bar without a fault: nothing to hold the faults against")
           right = 0
-          for what, r, (path, old, new), must in FAULTS:
+          for what, kept, r, (path, old, new), must in FAULTS:
               whole = path.read_text(encoding="utf-8")
               if whole.count(old) != 1:
                   sys.exit(f"{what}: the place is there {whole.count(old)} times")
               path.write_text(whole.replace(old, new), encoding="utf-8")
               try:
-                  subprocess.run(["bash", "/tmp/wasm.sh", "/tmp/planted.tsv"], check=True)
+                  subprocess.run(["bash", "/tmp/wasm.sh", f"/tmp/{kept}.tsv"], check=True)
               finally:
                   path.write_text(whole, encoding="utf-8")
-              said, time, price = judged("/tmp/planted.tsv")
+              said, time, price = judged(f"/tmp/{kept}.tsv")
               name = " | ".join(r[:5])
               if must == "time":
                   ok = [line.split(": ", 1)[1] for line in time] == [name]
-              elif must == "price":
-                  ok = not time and name in price.get("8", ": ").split(", from: ")[-1].split(" ; ") and set(price) - {"8"} <= set(plain)
               else:
                   part = [line for line in said.splitlines() if line.startswith("8 substeps, thrown:")]
                   single = re.search(r"largest single time ([\d.]+) ms in (\(.*?\)) round (\d)", part[0]) if part else None
@@ -473,9 +339,7 @@ jobs:
                   print(said[-6000:])
               right += ok
           print("faults", len(FAULTS), "answered right", right)
-          if none and right == len(FAULTS) == 2:
-              sys.exit("the judge answered both others right, but no frame can show the fault in the price here")
-          sys.exit(0 if right == len(FAULTS) == 3 else 1)
+          sys.exit(0 if right == len(FAULTS) == 2 else 1)
           PY
           python3 /tmp/plant.py
           git diff --exit-code -- examples tests
@@ -501,6 +365,7 @@ jobs:
           path: |
             /tmp/looks.tsv
             /tmp/times.tsv
-            /tmp/planted.tsv
+            /tmp/planted-step.tsv
+            /tmp/planted-wait.tsv
             /tmp/yardsticks.txt
           if-no-files-found: error
