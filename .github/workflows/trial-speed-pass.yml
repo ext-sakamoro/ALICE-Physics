@@ -1,0 +1,45 @@
+name: Trial, speed pass between balls
+# Compares the changed contact between balls with the recorded behaviour before the change. Bars of
+# the second change (the speed given back) are expected to fail until it is in.
+on:
+  push:
+    branches: ['wip/20270103-speed-pass-balls']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  bars:
+    name: Bars and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo fmt --all -- --check
+      - if: always()
+        run: cargo test --release --test analytic_speed_pass_balls --no-fail-fast -- --nocapture --test-threads=1
+      - if: always()
+        run: cargo clippy --all-targets -- -D warnings
+      - if: always()
+        run: cargo build --lib --no-default-features
+      - if: always()
+        run: 'cargo test --no-fail-fast --lib --features parallel solver::'
+  suite:
+    name: Whole suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cargo test --no-fail-fast --profile ci-test
+  faults:
+    name: Planted faults
+    needs: bars
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: python3 trial/faults.py
