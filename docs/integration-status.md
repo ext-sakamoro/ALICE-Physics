@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 32 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2567 |
-| live | reached without examples (crate-internal roots or a binding) | 1946 |
-| | **total** | **4545** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2585 |
+| live | reached without examples (crate-internal roots or a binding) | 2024 |
+| | **total** | **4641** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -110,7 +110,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2567)
+## L1 — example-only (2585)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -281,6 +281,9 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/solver/world_snapshot.rs`: `PhysicsWorld::from_world_snapshot`, `PhysicsWorld::restore_world_legacy_damping`, `PhysicsWorld::world_snapshot_ids`
 - `src/solver_tgs.rs`: `AdaptiveSubStepConfig`, `HasVelocity`, `ImpulseCache::reset_stats`, `ImpulseCache::stats`, `ImpulseCacheStats`, `ImpulseCacheStats::hit_rate`, `adaptive_substeps_for`, `adaptive_substeps_for_ccd`
 - `src/spherical_terrain.rs`: `SphericalHeightField`, `SphericalHeightField::center`, `SphericalHeightField::new`, `SphericalHeightField::radial_height`, `SphericalHeightField::radius`, `SphericalHeightField::surface_radius`, `SphericalHeightField::with_max_slope`, `SphericalHeightField::with_normal_step`, `central_gravity`
+- `src/split_block.rs`: `SplitArms::down`, `SplitArms::falls_apart`, `SplitArms::first_touch`, `SplitArms::held`, `SplitArms::jams`, `SplitArms::press`, `SplitArms::rubbed_down`, `SplitArms::rubbed_up`, `SplitArms::touch`, `SplitArms::up`, `SplitRest`, `SplitTouch`
+- `src/split_block/fall.rs`: `SplitFall::put`, `SplitFall::start`, `SplitFall::total`
+- `src/split_block/resident.rs`: `SplitBlockParticipant::arms`, `SplitBlockParticipant::block`, `SplitBlockParticipant::top`
 - `src/structural_solver.rs`: `StructuralHistory`, `StructuralReport`, `StructuralSolver`, `StructuralSolver::creep_modelled`, `StructuralSolver::fatigue_spectrum_report`, `StructuralSolver::fatigue_strength_mpa`, `StructuralSolver::new`, `StructuralSolver::plate_buckling_mpa`, `StructuralSolver::run`, `StructuralSolver::snap_through_load_n`, `StructuralSolver::step`, `StructuralSolver::with_creep`, `StructuralSolver::with_sn_curve`
 - `src/support_volume.rs`: `OverhangRegion`, `SupportConfig`, `SupportConfig::quality`, `SupportConfig::speed`, `SupportVolumeReport`, `SupportVolumeReport::filament_length_m`, `SupportVolumeReport::is_nontrivial`, `estimate_region_volume`, `estimate_support_volume`
 - `src/surface_tension_csf.rs`: `SIGMA_MERCURY_AIR`, `SIGMA_PLA_AIR`, `SIGMA_STEEL_ARGON`

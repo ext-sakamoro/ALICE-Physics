@@ -83,3 +83,4 @@ atom_box src/atom_box.rs file name in the #[path] attribute that takes the integ
 melting_box src/melting_box.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 bimetal_strip src/bimetal_strip.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 river_land src/river_land.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
+split_block src/split_block.rs file names in the #[path] attributes that take the integration tests into the unit tests; not in the browser package
