@@ -32,7 +32,7 @@
 //! - **検証 (validation)**: `tests/analytic_split_fall.rs`.
 //! - **段 (tiers)**: L0 only.
 
-use super::{close_in, Grip, Slit, SplitArms, SplitBlockError, LAST, STEEPEST_ASIDE};
+use super::{close_in, Grip, Slit, SplitArms, SplitBend, SplitBlockError, LAST, STEEPEST_ASIDE};
 use crate::math::Fix128;
 use core::cell::Cell;
 
@@ -366,6 +366,23 @@ pub(super) struct Approach {
     pub(super) way: Fix128,
 }
 
+impl SplitPlace {
+    /// A word for it.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::In => "in",
+            Self::Held => "held",
+            Self::Jammed => "jammed",
+            Self::JammedAside => "aside",
+            Self::Off => "off",
+            Self::Missed => "missed",
+            Self::Through => "through",
+        }
+    }
+}
+
 impl SplitArms {
     /// Depth of the centre at the first touch, `across` off the middle (m).
     pub(super) fn first_at(&self, across: Fix128) -> Fix128 {
@@ -375,6 +392,18 @@ impl SplitArms {
     /// What the arms hold with the ball where it is (J).
     pub(super) fn energy_with(&self, ball: &SplitBall) -> Fix128 {
         self.grip_of(ball, &Cell::new(0)).energy
+    }
+
+    /// How the arms are bent with the ball where it is, `None` if they hold nothing.
+    pub(super) fn bend_with(&self, ball: &SplitBall) -> Option<SplitBend> {
+        let grip = self.grip_of(ball, &Cell::new(0));
+        let zero = Fix128::ZERO;
+        (grip.arm > zero).then(|| SplitBend {
+            depth: grip.depth,
+            left: (grip.open - ball.across).max(zero),
+            right: (grip.open + ball.across).max(zero),
+            length: grip.arm,
+        })
     }
 
     /// Depth of the tip in balance with the ball where it is, or the tip there is if it is deeper.

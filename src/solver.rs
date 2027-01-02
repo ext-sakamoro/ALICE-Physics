@@ -2492,6 +2492,13 @@ impl PhysicsWorld {
         self.gpu_solver_bridge.is_some()
     }
 
+    /// The collision radius the world uses for body `idx`: its own, else the world's default.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn radius_in_use(&self, idx: usize) -> Option<Fix128> {
+        let radii = &self.body_collision_radii;
+        (idx < self.bodies.len()).then(|| body_sphere_radius(radii, idx, self.sdf_collision_radius))
+    }
+
     /// The stable id of body `idx`: it stays with the body when another body is
     /// removed and the bodies are renumbered ([`Self::remove_body`] is a
     /// swap-remove), and is never given to another body of this world. `None`

@@ -403,6 +403,11 @@ WORD_SOURCES = {
     "set_name(why.word()) in strip_changed": ("src/bimetal_strip.rs", "pub const fn word(self) -> &"),
     "set_name(why.word().unwrap_or(\"range\")) in add_river_land": ("src/river_land.rs", "pub const fn word(self) -> Option<"),
     "set_name(why.word()) in land_changed": ("src/river_land.rs", "pub const fn word(self) -> &"),
+    "set_name(why.word().unwrap_or(\"range\")) in add_split_block": ("src/split_block.rs", "pub const fn word(self) -> Option<"),
+    "set_name(why.word()) in list_split_ball": ("src/binding_api.rs", "pub(crate) const fn word(self)"),
+    "returned by split_ball_place": ("src/split_block/fall.rs", "pub const fn word(self) -> &"),
+    "returned by split_ball_outside": ("src/split_block/resident.rs", 'match self {\n            Self::Fast => "fast",'),
+    "reason s.refusal.reason.word() in step_error": ("src/split_block/resident.rs", 'match self {\n            Self::Substep => "substep",'),
 }
 # entrances that return text a page isn't meant to compare: a version, a coded input log
 FREE_TEXT = {"alice_physics_version", "to_code"}
@@ -450,8 +455,14 @@ def page_words(entrance: str, read) -> dict[str, str]:
                 add(re.findall(rf'\b{arg} = "([^"]+)";', body), name)
             else:
                 from_source(f"set_name({arg}) in {name}")
+        # a word put on an error under a name of its own
+        for key, arg in re.findall(r'\("(\w+)", JsValue::from_str\((.+)\)\),', body):
+            from_source(f"{key} {arg} in {name}")
     if len(re.findall(r"\bset_name\(", code)) != len(re.findall(r"\.set_name\(.*\);", code)):
         raise AssertionError("a set_name that isn't one call on one line")
+    # the name of a property is no word of an answer
+    if len(re.findall(r"\bfrom_str\((?!name\))", code)) != len(re.findall(r'\("\w+", JsValue::from_str\(.+\)\),', code)):
+        raise AssertionError("a text handed to the page that isn't followed")
     return words
 
 
@@ -478,7 +489,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss", "coarse", "shut"}, set(words))
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss", "coarse", "shut", "damping", "weak", "held", "pushed", "moved"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
@@ -494,6 +505,8 @@ class PageWords(unittest.TestCase):
                      "fn b(e: &E, name: &str) {\n    e.set_name(name);\n}\n",
                      "fn c(e: &E) {\n    e.set_name(\n        name,\n    );\n}\n",
                      "pub fn d(&self) -> Option<String> {\n    None\n}\n",
+                     'fn f(e: &E) {\n    for (name, value) in [\n        ("why", JsValue::from_str(e.word())),\n    ] {}\n}\n',
+                     "fn g(e: &E) -> JsValue {\n    JsValue::from_str(e.word())\n}\n",
                      "pub fn e(&self) -> Result<Option<String>, JsValue> {\n    Ok(None)\n}\n"):
             with self.assertRaises(AssertionError, msg=code):
                 self.words(code)
@@ -518,6 +531,9 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
         # a land without an open edge is refused
         if n == "addRiverLand":
             return 'if (!a[9].includes(1)) { const e = new Error("no way out"); e.name = "shut"; throw e; } return this.ids++;'
+        # a block that would break before it splits is refused
+        if n == "addSplitBlock":
+            return 'if (a[12] < 1e7) { const e = new Error("too weak"); e.name = "weak"; throw e; } return this.ids++;'
         if n.startswith(("add", "register")):
             return "return this.ids++;"
         if n == "getBodyType":
@@ -526,7 +542,8 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return new Uint8Array([1, 2, this.ids]);"
         # the whole-world state follows a step counter, so a digest moves with steps and a restore rewinds it
         if n == "step":
-            return "this.steps = (this.steps || 0) + 1;"
+            return ('if (a[0] > 0.03) { const e = new Error("too long"); e.name = "StepError"; e.reason = "substep"; e.block = 0; e.ball = 1; throw e; } '
+                    "this.steps = (this.steps || 0) + 1;")
         if n in ("snapshotWorld", "stateDigest"):
             return "return new Uint8Array([7, this.steps || 0]);"
         if n == "lawId":
@@ -633,6 +650,19 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return 'if (a[1] > 100000) { const e = new Error("too high"); e.name = "limit"; throw e; } return true;'
         if n in ("landHeights", "landWater", "landState"):
             return "return new Float64Array([2.5, 1, 0]);"
+        # the split block exports: a ball in a slit under the depth it can be put at, the block, its arms and its ball
+        if n == "listSplitBall":
+            return 'if (this.ids > 2) { const e = new Error("too deep"); e.name = "deep"; throw e; } return true;'
+        if n == "unlistSplitBall" or n == "splitBallCompared":
+            return "return true;"
+        if n == "splitBallBody":
+            return "return 1;"
+        if n == "splitBallPlace":
+            return 'return "held";'
+        if n == "splitBallOutside":
+            return 'return "pushed";'
+        if n in ("splitBlockState", "splitBlockBend", "splitBallMotion"):
+            return "return new Float64Array([0.25, 1, 0]);"
         if n == "landArea":
             return "return new Uint32Array([1, 2, 3]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
@@ -849,6 +879,22 @@ class Equivalence(unittest.TestCase):
         for n, silent in *((c, "return true;") for c in changes), ("addRiverLand", "return this.ids++;"):
             self.assertEqual(self.run_pair(orig={n: silent}, neutral={n: silent}), 2, self.last)
         for n in ("addRiverLand", *changes, "landHeights", "landWater", "landArea", "landState"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_split_block_exports_are_compared_and_required(self):
+        for n in ("splitBlockState", "splitBlockBend", "splitBallMotion"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        # each refusal has to come, and by its name
+        for n, silent in (("addSplitBlock", "return this.ids++;"), ("listSplitBall", "return true;"), ("step", "this.steps = (this.steps || 0) + 1;"),
+                          ("unlistSplitBall", "return false;"), ("splitBallPlace", "return undefined;"), ("splitBallOutside", "return undefined;")):
+            self.assertEqual(self.run_pair(orig={n: silent}, neutral={n: silent}), 2, self.last)
+        # a reason that changed its word
+        other = 'if (a[0] > 0.03) { const e = new Error("too long"); e.name = "StepError"; e.reason = "other"; e.block = 0; e.ball = 1; throw e; } this.steps = (this.steps || 0) + 1;'
+        self.assertEqual(self.run_pair(neutral={"step": other}), 2, self.last)
+        for n in ("addSplitBlock", "listSplitBall", "unlistSplitBall", "splitBlockState", "splitBlockBend", "splitBallBody",
+                  "splitBallPlace", "splitBallMotion", "splitBallOutside", "splitBallCompared"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

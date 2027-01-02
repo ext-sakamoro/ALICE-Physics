@@ -17,16 +17,53 @@
 //! - **単位 (units)**: metres, kilograms, seconds, joules, newtons, pascals, J/m² for `Γ`.
 //! - **保存則 (conservation)**: with the crack in balance the work of the push is bending plus
 //!   splitting, so nothing is left over along the way. When the block falls apart, what the arms
-//!   hold over the splitting of the rest is named as lost.
-//! - **適用範囲 (range)**: [`SplitBlockError`] lists the limits.
+//!   hold over the splitting of the rest is named as lost. In a fall the motion and height of the
+//!   ball, what the arms hold, what splitting took, what rubbed away, what was lost and what others
+//!   gave add up to the same sum after every substep ([`SplitFall::total`]). Off the middle the
+//!   ball swings about the middle and no damping is added.
+//! - **適用範囲 (range)**: [`SplitBlockError`] and [`SplitReason`] list what is refused,
+//!   [`SplitOutside`] what the law goes on with but doesn't claim the end of. The table below says
+//!   where it was held against arms with mass.
 //! - **近似 (approximations)**: thin arms in plane stress without mass, one toughness, no loss
 //!   inside the material. Without shear the tip errs by 0.9 % at `C = 6 H` and 0.3 % at `10 H`;
 //!   the terms of the slope squared that are left out are 2 % at `R = C / 10`. The notch thins
 //!   the arms at the top, where they are bent least; their thickness is taken as constant.
-//! - **検証 (validation)**: `tests/analytic_split_block.rs`.
+//! - **検証 (validation)**: `tests/analytic_split_block.rs`, `tests/analytic_split_fall.rs`,
+//!   `tests/analytic_split_resident.rs`.
 //! - **段 (tiers)**: L0 only.
 //!
-//! The block is an ideal brittle material, not acrylic and not wood.
+//! # What was compared, and how far off it is
+//!
+//! The law was held against arms that have mass, without loss, in two programs of their own, for
+//! one block and one ball: arms of 10 mm, 5 mm wide, 300 mm high, a notch of 2 × 8.325 mm and
+//! 15 mm deep, a cut of 190 mm, 1.82 GPa, 380 J/m², 1190 kg/m³, a ball of 18.5 mm radius and
+//! 208.2 g. The friction was 0.20 to 0.26 and the ball touched with 1.4 to 2.0 m/s, straight down
+//! the middle, at 8 substeps of a frame of 1/60 s. There the crack was off by 3.1 mm at most, the
+//! depth of the ball by 3.3 mm and the time until it stops by 1.4 ms. The speed from which a block
+//! splits right through, 1.853 m/s at a friction of 0.20 and 1.935 at 0.22, was 0.01 to 0.02 m/s
+//! higher for arms with mass. [`SplitBlockParticipant::compared`] says whether a drop is one of these.
+//! Another block has to be compared before its depths are believed.
+//!
+//! # Not acrylic, not wood
+//!
+//! The block is an ideal brittle material with one toughness and no loss inside. The stiffness and
+//! the toughness above are from a paper on acrylic whose cracks ran slowly; here the crack runs
+//! at 0.2 to 0.8 m/s, and between 4 cm/s and 100 m/s no measured toughness of acrylic was found.
+//! With the loss measured in acrylic the arms split clearly less far: 10 to 35 mm less over the range
+//! above. At 2 m/s, the crack beyond the cut and the depth of the ball in mm:
+//!
+//! | | friction 0.3 | friction 0.4 |
+//! |---|---|---|
+//! | this law | 63.5 / 71.4 | 38.3 / 46.1 |
+//! | arms with mass, no loss | 59.2 / 68.4 | 25.3 / 34.3 |
+//! | with loss, 1.82 GPa held for the arms' swing, 323 a second | 42.4 / 60.4 | 14.2 / 31.4 |
+//! | with loss, 1.82 GPa held for 0.01 a second | 36.7 / 34.4 | 13.5 / 9.4 |
+//!
+//! The loss was read off a figure by eye (D. T. Capodagli and R. Lakes, Rheologica Acta 47 (2008),
+//! 777, figure 2a, in shear). The stiffness has two readings because its paper doesn't say how fast
+//! it was measured. The depths of the arms with mass are about 1.7 mm too deep in this table: they
+//! touch the ball beside its centre. Nothing here was held against a measured ball in a measured
+//! block.
 
 use crate::math::Fix128;
 use crate::math_util::{held, past};
@@ -251,9 +288,30 @@ pub struct SplitTouch {
     pub tip: Fix128,
 }
 
+/// How the arms are bent, for a picture: each is a beam held at its lower end and pushed aside by the
+/// ball. At `s` of its `length` above that end it gives way by `(3 (s/l)² − (s/l)³) / 2` of what it
+/// does at the contact, and above the contact it is straight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitBend {
+    /// Depth of the contact under the top (m).
+    pub depth: Fix128,
+    /// How far the arm on the side of smaller x is pushed aside there (m).
+    pub left: Fix128,
+    /// The same of the other arm (m).
+    pub right: Fix128,
+    /// From the contact to where the arms are held (m): a little deeper than the crack's tip.
+    pub length: Fix128,
+}
+
 /// What both arms do to a ball that may be off the middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Grip {
+    /// Depth of the contact (m)
+    depth: Fix128,
+    /// Opening in the middle (m), below 0 where only the nearer arm is touched
+    open: Fix128,
+    /// From the contact to where the arms are held (m), 0 if they hold nothing
+    arm: Fix128,
     /// Depth of the crack's tip (m)
     tip: Fix128,
     /// What the arms hold (J)
@@ -559,6 +617,8 @@ impl SplitBlock {
     }
 
     /// The length of arms open by `open` on each side that the crack is in balance with.
+    // LIMITATION(COV-FRACT-011): Only for two thin arms opened in the middle, with the toughness as an energy for each square metre: no crack of another shape and no stress intensity
+    // LIMITATION(COV-FRACT-099): By beam theory alone, with a fixed length for the give behind the tip: no cohesive zone, so no curve of load against opening past the largest load
     fn balance(&self, open: Fix128) -> Fix128 {
         (self.reach * open).sqrt()
     }
@@ -672,6 +732,9 @@ impl SplitArms {
         let b = &self.block;
         let zero = Fix128::ZERO;
         let free = |tip| Grip {
+            depth: zero,
+            open: zero,
+            arm: zero,
             tip,
             energy: zero,
             press: zero,
@@ -693,12 +756,12 @@ impl SplitArms {
             let (depth, open, lean) = self.search(down, Some(tip), limit, aside, halved);
             let (arm, root) = (tip - depth + b.root, spread(open, aside));
             if root <= zero || arm >= b.balance(root) {
-                return self.hold([open, lean, arm], aside, tip);
+                return self.hold([depth, open, lean, arm], aside, tip);
             }
             let (depth, open, lean) = self.search(down, None, limit, aside, halved);
             let arm = b.balance(spread(open, aside));
             (
-                self.hold([open, lean, arm], aside, tip),
+                self.hold([depth, open, lean, arm], aside, tip),
                 depth + arm - b.root,
             )
         };
@@ -718,17 +781,20 @@ impl SplitArms {
         let arm = tip - depth + b.root;
         // no lean gives a balance: the arms hold nothing there
         if arm > zero && (lean - limit).abs() > Fix128::from_raw(0, 1 << 24) {
-            self.hold([open, lean, arm], aside, tip)
+            self.hold([depth, open, lean, arm], aside, tip)
         } else {
             free(tip)
         }
     }
 
-    /// What arms of the length `arm` do that are opened by `open` and lean by `lean`.
-    fn hold(&self, [open, lean, arm]: [Fix128; 3], aside: Fix128, tip: Fix128) -> Grip {
+    /// What arms of the length `arm` do that are touched at `depth`, opened by `open` and lean by `lean`.
+    fn hold(&self, [depth, open, lean, arm]: [Fix128; 4], aside: Fix128, tip: Fix128) -> Grip {
         let root = spread(open, aside);
         let stiff = self.block.bend / (arm * arm * arm);
         Grip {
+            depth,
+            open,
+            arm,
             tip,
             energy: stiff * root * root,
             // Q_W / 2
@@ -753,7 +819,8 @@ impl SplitArms {
             return None;
         }
         if let Some(tip) = slit.tip_at(down, b) {
-            return Some((slit.grip, tip));
+            let depth = tip - slit.arm + b.root;
+            return Some((Grip { depth, ..slit.grip }, tip));
         }
         let lean = self
             .lean_at(b.config.notch_depth - down)
@@ -767,7 +834,7 @@ impl SplitArms {
         let arm = b.balance(spread(open, aside));
         self.is_long(arm).then(|| {
             (
-                self.hold([open, lean, arm], aside, zero),
+                self.hold([depth, open, lean, arm], aside, zero),
                 depth + arm - b.root,
             )
         })
@@ -790,7 +857,7 @@ impl SplitArms {
         (lean < limit && self.is_long(arm)).then(|| Slit {
             sink: self.radius * lean * upright,
             arm,
-            grip: self.hold([open, lean, arm], aside, Fix128::ZERO),
+            grip: self.hold([Fix128::ZERO, open, lean, arm], aside, Fix128::ZERO),
         })
     }
 

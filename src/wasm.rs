@@ -401,13 +401,15 @@ impl WasmPhysicsWorld {
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
     /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
     /// soft blocks, the drag media, the gas tubes, the boxes of atoms, the melting boxes, the
-    /// strips of two metals and the lands with rivers of the world (`addNBody`, `addWaterFilm`,
-    /// `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`, `addDragMedium`,
-    /// `addGasTube`, `addAtomBox`, `addMeltingBox`, `addBimetalStrip`, `addRiverLand`) would then
-    /// take more work in a step than one world may have, or when there are any and the world has a
-    /// fault recorded; a world without one takes any number. Throws an `Error` named `drag`, and
+    /// strips of two metals, the lands with rivers and the split blocks of the world (`addNBody`,
+    /// `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`,
+    /// `addDragMedium`, `addGasTube`, `addAtomBox`, `addMeltingBox`, `addBimetalStrip`,
+    /// `addRiverLand`, `addSplitBlock`) would then take more work in a step than one world may
+    /// have, or when there are any and the world has a fault recorded; a world without one takes
+    /// any number. Throws an `Error` named `drag`, and
     /// changes nothing, when so few substeps would let the drag of a medium overshoot in a frame of
-    /// 1/60 s.
+    /// 1/60 s. With a split block more than 8 substeps throw an `Error` named `substeps`, and change
+    /// nothing: the block's work is measured up to 8.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
@@ -416,6 +418,11 @@ impl WasmPhysicsWorld {
         let most = binding_api::RESIDENT_MAX_WORK;
         let mut name = "WorkRefusal";
         let message = match binding_api::residents_work(&mut self.inner, substeps as usize) {
+            _ if binding_api::split_past_measured(&self.inner, substeps as usize) => {
+                let why = binding_api::SplitAddError::Substeps;
+                name = why.word();
+                why.to_string()
+            }
             Some(work) if work <= most => {
                 name = "drag";
                 let why = binding_api::frame_overshoot(&self.inner, substeps as usize);
@@ -2705,6 +2712,174 @@ impl WasmPhysicsWorld {
         binding_api::land_state(&self.inner, index as usize).map(|numbers| numbers.to_vec())
     }
 
+    /// Add a block with a slit that a ball splits. It stands upright and stays where it is: the
+    /// middle of its upper face is at (`x`, `y`, `z`), the slit runs along z, and the two arms give
+    /// way along x. A ball that falls into the slit drives them apart, and the crack runs on below
+    /// it. The ball is an ordinary body, put on the block's list with `listSplitBall`.
+    ///
+    /// In metres: `arm` is the thickness of one arm, half of the block, 0.001 to 1, and `width` the
+    /// block's width along the slit, in the same range; `height` is at most 10. The top has a notch
+    /// for the ball: `notch` is half its opening, 0.0001 at least and less than `arm`, and
+    /// `notchDepth` its depth, 0.0001 at least. `cut` is how deep the slit is at the start, no less
+    /// than the notch.
+    ///
+    /// `stiffness` is 10^6 to 10^12 Pa. `toughness` is what splitting takes, 0.1 to 10^6 J/m^2.
+    /// `density` is 1 to 10^5 kg/m^3: the arms move without mass, and it only tells where that
+    /// stops being right (`splitBallOutside`). `strength` is the stress at which an arm would break
+    /// off, 1000 to 10^12 Pa. `friction` is that between ball and block, 0 to 10.
+    ///
+    /// The material is an ideal brittle one, not acrylic and not wood: a real block of acrylic would
+    /// split clearly less far. The arms don't swing, nothing splinters off, and the ball's spin
+    /// plays no part: the world turns the ball as if the block weren't there. Other bodies pass
+    /// through the block.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`), with a
+    /// ball or without: `(50494 * (70 * n + 400) + 4656 * (65 * n + 90)) / 1024`, rounded up, with
+    /// `n` the substeps. That is 35123 at 4 and 50112 at 8 of them. It is measured up to 8: more are
+    /// refused. A substep is at most 1/240 s, so a frame of 1/60 s needs 4 at least.
+    ///
+    /// The block is part of the world: `stateDigest` and `snapshotWorld` keep the crack, the ball and
+    /// where the energy went, and `restoreWorld` needs a block with the same numbers added in the
+    /// same order. Returns its participant index, or `undefined`, with nothing added, for a value out
+    /// of its range, more work than allowed, or a world with a fault recorded. A block that no single
+    /// number rules out throws an `Error`; its `name` is one of `SplitAddRefusal`.
+    #[wasm_bindgen(js_name = "addSplitBlock")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes flat numbers, and one name for each reads better than an array"
+    )]
+    pub fn add_split_block(
+        &mut self,
+        x: f64,
+        y: f64,
+        z: f64,
+        arm: f64,
+        width: f64,
+        height: f64,
+        notch: f64,
+        #[wasm_bindgen(js_name = "notchDepth")] notch_depth: f64,
+        cut: f64,
+        stiffness: f64,
+        toughness: f64,
+        density: f64,
+        strength: f64,
+        friction: f64,
+    ) -> Result<Option<u32>, JsValue> {
+        let args = binding_api::SplitBlockArgs {
+            top: [x, y, z],
+            arm,
+            width,
+            height,
+            notch,
+            notch_depth,
+            cut,
+            stiffness,
+            toughness,
+            density,
+            strength,
+            friction,
+        };
+        match binding_api::add_split_block(&mut self.inner, &args) {
+            Ok(index) => Ok(index.and_then(|i| u32::try_from(i).ok())),
+            Err(why) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.word());
+                Err(err.into())
+            }
+        }
+    }
+
+    /// Put body `body` on the list of a split block, as the one ball it can have, with the mass and
+    /// the collision radius it has now. Above the block the ball is thrown or falls as any other, and
+    /// from the first touch on the block moves it. A ball that is in the slit already is let go there
+    /// by hand: it has to be in the slit's middle, and a speed it has counts as a push.
+    ///
+    /// The ball must be able to fall freely: make the world with `new`, not with `withConfig`, which
+    /// slows every motion down. Give it a collision radius first (`setCollisionRadius`), and let
+    /// gravity point straight down (`setGravity`).
+    ///
+    /// `false` when that participant is no split block, there is no such body or it isn't a dynamic
+    /// one, or the world has a fault recorded. A ball that is refused throws an `Error` and changes
+    /// nothing; its `name` is one of `SplitListRefusal`.
+    #[wasm_bindgen(js_name = "listSplitBall")]
+    pub fn list_split_ball(&mut self, index: u32, body: usize) -> Result<bool, JsValue> {
+        match binding_api::list_split_ball(&mut self.inner, index as usize, body) {
+            None => Ok(false),
+            Some(Ok(())) => Ok(true),
+            Some(Err(why)) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.word());
+                Err(err.into())
+            }
+        }
+    }
+
+    /// Take body `body` off the list of a split block. The arms close, what they held is lost, and
+    /// the crack stays as deep as it is; the next ball finds it so. `false` when the body isn't on
+    /// that list or the world has a fault recorded.
+    #[wasm_bindgen(js_name = "unlistSplitBall")]
+    pub fn unlist_split_ball(&mut self, index: u32, body: usize) -> bool {
+        binding_api::unlist_split_ball(&mut self.inner, index as usize, body)
+    }
+
+    /// A split block as `[tip, split, rubbed, lost, others, held, store]`: how deep the crack's tip
+    /// is under the top in metres, and in joules what splitting took, what rubbed away, what was lost
+    /// otherwise, what a hand or other bodies gave, what the bent arms hold now, and what is kept
+    /// back of the ball's motion for its next substeps. `undefined` when that participant is no split
+    /// block.
+    #[wasm_bindgen(js_name = "splitBlockState")]
+    pub fn split_block_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::split_block_state(&self.inner, index as usize).map(|n| n.to_vec())
+    }
+
+    /// How the arms of a split block are bent, to draw them, as `[depth, left, right, length]` in
+    /// metres: how deep under the top the ball touches them, how far the arm on the side of smaller x
+    /// and the other one are pushed aside there, and how far below that they are held. At `s` of
+    /// `length` above that lower end an arm is aside by `(3 (s/length)^2 - (s/length)^3) / 2` of
+    /// what it is at the ball; above the ball it is straight. `undefined` when no ball touches them or
+    /// that participant is no split block.
+    #[wasm_bindgen(js_name = "splitBlockBend")]
+    pub fn split_block_bend(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::split_block_bend(&self.inner, index as usize).map(|n| n.to_vec())
+    }
+
+    /// The body on the list of a split block, `undefined` without one.
+    #[wasm_bindgen(js_name = "splitBallBody")]
+    pub fn split_ball_body(&self, index: u32) -> Option<usize> {
+        binding_api::split_ball(&self.inner, index as usize).map(|b| b.body)
+    }
+
+    /// Where the ball of a split block is, one of `SplitBallPlace`. `undefined` without a ball.
+    #[wasm_bindgen(js_name = "splitBallPlace")]
+    pub fn split_ball_place(&self, index: u32) -> Option<String> {
+        binding_api::split_ball(&self.inner, index as usize).map(|b| b.at.to_string())
+    }
+
+    /// The ball of a split block as the block has it: `[down, across, along, speedDown, speedAcross,
+    /// speedAlong]`, its centre under the top, off the middle towards larger x, and along the slit,
+    /// in metres, and its speeds in m/s. Before the first touch they are those of the last substep's
+    /// start. `undefined` without a ball.
+    #[wasm_bindgen(js_name = "splitBallMotion")]
+    pub fn split_ball_motion(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::split_ball(&self.inner, index as usize).map(|b| b.motion.to_vec())
+    }
+
+    /// Why this drop isn't claimed to end where the law says, one of `SplitOutside`. The ball goes on
+    /// by the same rules and the books still close, but don't show its end as a result. `undefined`
+    /// while the law stands for it, and without a ball.
+    #[wasm_bindgen(js_name = "splitBallOutside")]
+    pub fn split_ball_outside(&self, index: u32) -> Option<String> {
+        let ball = binding_api::split_ball(&self.inner, index as usize)?;
+        ball.outside.map(str::to_string)
+    }
+
+    /// Whether this very drop is of a kind that was compared with arms that have mass. It says how well
+    /// the drop is checked and changes no figure. `false` before the first touch and without a ball.
+    #[wasm_bindgen(js_name = "splitBallCompared")]
+    pub fn split_ball_compared(&self, index: u32) -> bool {
+        binding_api::split_ball(&self.inner, index as usize).is_some_and(|b| b.compared)
+    }
+
     /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
     /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
     /// it, and takes the others with it.
@@ -3286,17 +3461,18 @@ fn land_changed(
     }
 }
 
-/// What the words a gas, the atoms, a melting box, a strip and a land answer with mean, in the package's type file.
+/// What the words a gas, the atoms, a melting box, a strip, a land and a split block answer with mean, in the package's type file.
 #[wasm_bindgen(typescript_custom_section)]
 const STOP_WORDS: &str = r#"
 /**
- * The words a gas tube, a box of atoms, a melting box, a strip of two metals and a land with rivers answer with:
+ * The words a gas tube, a box of atoms, a melting box, a strip of two metals, a land with rivers and a split block answer with:
  * `GasStop` from `gasStopped`,
  * `AtomStop` from `atomsStopped`, and as the name of the `Error` that they throw `GasHeatRefusal`
  * from `heatGas`, `AtomHeatRefusal` from `heatAtoms`, `MeltAddRefusal` from `addMeltingBox`,
  * `MeltWarmRefusal` from `warmMelt`, `StripAddRefusal` from `addBimetalStrip`,
- * `StripWarmRefusal` from `warmStrip` and `setStripAir`, `LandAddRefusal` from `addRiverLand` and
- * `LandChangeRefusal` from `raiseLand`, `setLandUplift` and `setLandSea`. A word means the same in all of them:
+ * `StripWarmRefusal` from `warmStrip` and `setStripAir`, `LandAddRefusal` from `addRiverLand`,
+ * `LandChangeRefusal` from `raiseLand`, `setLandUplift` and `setLandSea`, and `SplitAddRefusal` from
+ * `addSplitBlock`. A word means the same in all of them:
  *
  * - `"cell"`: the tube has no such cell
  * - `"energy"`: the heat is not a number above 0 and at most 2^20
@@ -3320,6 +3496,13 @@ const STOP_WORDS: &str = r#"
  * - `"swift"`: erodibility times the years of a step is too large for the water of all cells: use a shorter step
  * - `"stopped"`: the gas or the atoms have stopped, `gasStopped` or `atomsStopped` says why
  * - `"work"`: the gas would take more work than allowed, see `addGasTube`
+ * - `"through"`: the slit of the block has to end two arm thicknesses above its lower end at least
+ * - `"short"`: the arms of the block would be shorter than six times their thickness
+ * - `"weak"`: the arms would break off before the block splits
+ * - `"substeps"`: the world has more than 8 substeps, and the block's work is only measured up to 8;
+ *   `setSubsteps` throws an `Error` of this name too, once there is a block
+ *
+ * The ball of a split block has words of its own, below.
  */
 export type GasStop = "thin" | "cold" | "full" | "range";
 export type GasHeatRefusal = "cell" | "energy" | "thin" | "strong" | "full" | "range" | "stopped" | "work";
@@ -3331,6 +3514,63 @@ export type StripAddRefusal = "thick" | "bent" | "coarse";
 export type StripWarmRefusal = "miss" | "limit" | "range";
 export type LandAddRefusal = "shut" | "loose" | "swift";
 export type LandChangeRefusal = "miss" | "limit" | "range";
+export type SplitAddRefusal = "through" | "short" | "weak" | "substeps";
+
+/**
+ * The name of the `Error` that `listSplitBall` throws:
+ *
+ * - `"short"`, `"weak"`: with this ball the arms would be too short, or would break off
+ * - `"mass"`: the ball weighs less than 10^-5 kg or more than 10^4 kg
+ * - `"size"`: its radius is over 1 m, or it fits through half the notch's opening
+ * - `"bent"`: it would open the arms by more than a tenth of their length
+ * - `"closing"`: friction would let it in and bar its way deeper down: take less friction
+ * - `"listed"`: the block has a ball already
+ * - `"deep"`: it is so deep in the slit that the block would fall apart at once
+ * - `"damping"`: this world slows every motion down: make it with `new`
+ * - `"range"`: it is more than 4000 km from the block
+ */
+export type SplitListRefusal = "short" | "weak" | "mass" | "size" | "bent" | "closing" | "listed" | "deep" | "damping" | "range";
+
+/**
+ * Where the ball of a split block is, from `splitBallPlace`:
+ *
+ * - `"free"`: above the block, not touched yet
+ * - `"in"`: between the arms, or just above them after they threw it up
+ * - `"held"`: friction holds it at rest
+ * - `"jammed"`: it stuck at the first touch, since friction is too large for this notch; `"aside"`: so, off the middle
+ * - `"off"`: it left the slit along z
+ * - `"missed"`: it fell past the block
+ * - `"through"`: the block has fallen apart
+ */
+export type SplitBallPlace = "free" | "in" | "held" | "jammed" | "aside" | "off" | "missed" | "through";
+
+/**
+ * Why the end of a drop isn't claimed, from `splitBallOutside`; the first reason stays:
+ *
+ * - `"fast"`: the ball came faster than the arms can follow without swinging
+ * - `"aside"`: it touched off the middle
+ * - `"pushed"`: something other than the block and gravity moved it after the first touch
+ * - `"substep"`, `"gravity"`: the length of the substep or gravity changed after the first touch
+ * - `"balance"`: the block needs hardly more force to split than the ball weighs
+ * - `"end"`: it touched so near the lower end that one substep could pass it
+ * - `"shut"`: friction closed in the middle of its way
+ */
+export type SplitOutside = "fast" | "aside" | "pushed" | "substep" | "gravity" | "balance" | "end" | "shut";
+
+/**
+ * When a split block refuses a `step`, the `StepError` has the reason as `reason`, the block's
+ * participant index as `block` and the ball's body index as `ball`, and the world is as it was before:
+ *
+ * - `"substep"`: a substep is over 1/240 s or under 10^-5 s
+ * - `"coarse"`: the substeps are too long for this block: take more a frame
+ * - `"gravity"`: gravity doesn't point straight down, or is over 1000 m/s^2
+ * - `"scale"`: the ball's gravity scale isn't 1
+ * - `"ball"`: its mass or radius isn't the listed one any more: list it anew
+ * - `"deep"`, `"aside"`: it was let go too deep in the slit, or off its middle
+ * - `"moved"`: something put it elsewhere, by more than its radius or into the block
+ * - `"range"`: it is faster than 1000 m/s or over 4000 km away
+ */
+export type SplitStepRefusal = "substep" | "coarse" | "gravity" | "scale" | "ball" | "deep" | "aside" | "moved" | "range";
 "#;
 
 /// A query refused for a walled SDF collider, as a JS `Error` named
@@ -3349,15 +3589,28 @@ fn cell_box(lo: [u32; 3], hi: [u32; 3]) -> crate::smoke_plume::CellBox {
 }
 
 /// A step that did not run normally, as a JS `Error` named `StepError` whose
-/// message says what was refused and whether the world was written, and when a water film
-/// refused, why and where.
+/// message says what was refused and whether the world was written, and when a water film or a
+/// split block refused, why and where. A split block's reason is on the error too, as `reason`,
+/// `block` and `ball`.
 fn step_error(e: &binding_api::StepRefusal) -> JsValue {
-    let why = e.film.map_or_else(String::new, |r| format!(": {r}"));
+    let why = e.film.map(|r| format!(": {r}"));
+    let split = e.split.map(|s| format!(": {}", s.refusal.reason));
+    let why = why.or(split).unwrap_or_default();
     let err = js_sys::Error::new(&format!(
         "step did not run normally: {}{why} (world written: {})",
         e.error, !e.unchanged
     ));
     err.set_name("StepError");
+    if let Some(s) = e.split {
+        for (name, value) in [
+            ("reason", JsValue::from_str(s.refusal.reason.word())),
+            ("block", JsValue::from_f64(s.index as f64)),
+            ("ball", JsValue::from_f64(s.body as f64)),
+        ] {
+            // an error just made takes new properties
+            let _ = js_sys::Reflect::set(&err, &JsValue::from_str(name), &value);
+        }
+    }
     err.into()
 }
 

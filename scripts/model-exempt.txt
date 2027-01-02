@@ -82,6 +82,8 @@ src/sim_modifier.rs	trait for physics driven SDF modifiers (wiring)
 src/sketch.rs	probabilistic sketches (statistics), no physics
 src/solver/participants.rs	the world side of the participant contract (registration, faults, observation), no equation
 src/solver/world_snapshot.rs	snapshot encoding of the world state (serialisation)
+src/split_block/fall.rs	the step of the ball in the block; its model is the MODEL section of src/split_block.rs
+src/split_block/resident.rs	the world side of src/split_block.rs (refusals, marks, stored state); its model is the MODEL section there
 src/solver_tgs_backend.rs	adapter between the world's bodies / contacts and the TGS engine, no equation of its own
 src/spatial.rs	spatial hash (search structure)
 src/static_collider.rs	static collider shapes

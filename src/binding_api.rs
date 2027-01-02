@@ -71,6 +71,11 @@ use crate::soft_block::{
 #[cfg(any(feature = "wasm", test))]
 use crate::solver::BodyType;
 use crate::solver::PhysicsWorld;
+#[cfg(any(feature = "wasm", test))]
+use crate::split_block::{
+    looks_paid, reads_paid, SplitBend, SplitBlockConfig, SplitBlockError, SplitBlockParticipant,
+    SplitRefusal, SPLIT_BLOCK_PARTICIPANT_KIND,
+};
 use crate::static_collider::StaticCollider;
 use crate::trimesh::TriMesh;
 #[cfg(any(feature = "wasm", test))]
@@ -673,9 +678,13 @@ pub(crate) const NBODY_PAIR_WORK: usize = 5;
 /// world would then take more than [`RESIDENT_MAX_WORK`] together, or when there are such
 /// residents and the world has a fault recorded (they cannot be asked). A world without a
 /// counted resident takes any number. `false` too when the drag of a medium would then
-/// overshoot in a frame ([`frame_overshoot`]).
+/// overshoot in a frame ([`frame_overshoot`]), and for more than [`SPLIT_MOST_SUBSTEPS`] with a block
+/// that a ball splits.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
+    if split_past_measured(w, substeps) {
+        return false;
+    }
     match residents_work(w, substeps) {
         Some(work) if work <= RESIDENT_MAX_WORK && frame_overshoot(w, substeps).is_none() => {
             w.config.substeps = substeps;
@@ -691,7 +700,8 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 /// frame of [`WAVE_FIELD_FRAME`]), the soft blocks ([`soft_block_work`], one step), the drag media
 /// ([`medium_work`]), the gas tubes ([`gas_work`]), the boxes of atoms ([`atom_work`]), the melting
 /// boxes ([`melt_work`]), the strips of two metals ([`strip_work`]), the lands with rivers
-/// ([`river_work`]) and the water films ([`film_work`], one unit a cell and substep of the film;
+/// ([`river_work`]), the blocks that a ball splits ([`split_block_work`]) and the water films
+/// ([`film_work`], one unit a cell and substep of the film;
 /// the count of cells alone does not bound their time, a film of 1 mm cells takes a hundred times
 /// the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]). Wind, buoyancy, ropes, cloth and
@@ -779,6 +789,8 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             let land =
                 w.participant_as::<RiverLandParticipant, _>(index, |l| river_work(l, dt))??;
             work = work.checked_add(land)?;
+        } else if kind == SPLIT_BLOCK_PARTICIPANT_KIND {
+            work = work.checked_add(split_block_work(substeps)?)?;
         }
     }
     Some(work)
@@ -2971,6 +2983,332 @@ pub(crate) fn strip_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
     })
 }
 
+/// Units of work, in 1/1024, of a block that a ball splits: for a search for the place where the ball
+/// touches, and for a contact that is read off. The least for a frame of 8 substeps that no time
+/// measured is above, a time being the middle one of five rounds
+/// (`examples/split_block_step_time.rs`), in four runs on two kinds of processor, and 30 % more, since
+/// machines differ
+#[cfg(any(feature = "wasm", test))]
+const SPLIT_STEP_WEIGHTS: [usize; 2] = [50_494, 4656];
+
+/// The most substeps a world with a block that a ball splits may have: its work is measured up to here
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const SPLIT_MOST_SUBSTEPS: usize = 8;
+
+/// The work of a block that a ball splits in a step of `substeps` substeps, whether it has a ball or
+/// not: one may come at any time. It pays for [`looks_paid`] searches and [`reads_paid`] contacts.
+#[cfg(any(feature = "wasm", test))]
+fn split_block_work(substeps: usize) -> Option<usize> {
+    let [look, read] = SPLIT_STEP_WEIGHTS;
+    let n = substeps.max(1);
+    let looks = looks_paid(n).checked_mul(look)?;
+    let sum = looks.checked_add(reads_paid(n).checked_mul(read)?)?;
+    Some(sum.div_ceil(1024))
+}
+
+/// Whether `substeps` are more than a block that a ball splits is measured for, and there is one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn split_past_measured(w: &PhysicsWorld, substeps: usize) -> bool {
+    substeps > SPLIT_MOST_SUBSTEPS
+        && w.participant_kinds()
+            .contains(&SPLIT_BLOCK_PARTICIPANT_KIND)
+}
+
+/// The largest number a split block is given: past every limit of [`SplitBlockParticipant`]
+#[cfg(any(feature = "wasm", test))]
+const SPLIT_MAX_VALUE: f64 = 1_152_921_504_606_846_976.0;
+
+/// The arguments of [`add_split_block`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct SplitBlockArgs {
+    pub(crate) top: [f64; 3],
+    pub(crate) arm: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) notch: f64,
+    pub(crate) notch_depth: f64,
+    pub(crate) cut: f64,
+    pub(crate) stiffness: f64,
+    pub(crate) toughness: f64,
+    pub(crate) density: f64,
+    pub(crate) strength: f64,
+    pub(crate) friction: f64,
+}
+
+/// Why a block isn't added, or the substeps of a world with one aren't changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) enum SplitAddError {
+    /// The block itself can't be
+    Block(SplitBlockError),
+    /// More than [`SPLIT_MOST_SUBSTEPS`]
+    Substeps,
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl SplitAddError {
+    /// The one word a page tells it by.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Block(why) => why.word().unwrap_or("range"),
+            Self::Substeps => "substeps",
+        }
+    }
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl core::fmt::Display for SplitAddError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Block(why) => why.fmt(f),
+            Self::Substeps => write!(
+                f,
+                "the work of a split block is measured up to {SPLIT_MOST_SUBSTEPS} substeps: take no more than that"
+            ),
+        }
+    }
+}
+
+/// Add a block that a ball splits ([`SplitBlockParticipant`]), without a ball. `Ok(None)`, and
+/// nothing changes, for a number out of its range or not finite, more work than
+/// [`RESIDENT_MAX_WORK`] with the residents already there, or a world with a fault recorded.
+///
+/// # Errors
+///
+/// The reasons with a [`SplitBlockError::word`], and a world with more than [`SPLIT_MOST_SUBSTEPS`];
+/// nothing changes.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_split_block(
+    w: &mut PhysicsWorld,
+    a: &SplitBlockArgs,
+) -> Result<Option<usize>, SplitAddError> {
+    if w.fault().is_some() {
+        return Ok(None);
+    }
+    let Some((config, top)) = split_block_config(a) else {
+        return Ok(None);
+    };
+    let block = match SplitBlockParticipant::new(&config, top) {
+        Err(why) if why.word().is_some() => return Err(SplitAddError::Block(why)),
+        Err(_) => return Ok(None),
+        Ok(block) => block,
+    };
+    let substeps = w.config.substeps;
+    if substeps > SPLIT_MOST_SUBSTEPS {
+        return Err(SplitAddError::Substeps);
+    }
+    let work = residents_work(w, substeps)
+        .zip(split_block_work(substeps))
+        .and_then(|(all, own)| all.checked_add(own));
+    if work.is_none_or(|n| n > RESIDENT_MAX_WORK) {
+        return Ok(None);
+    }
+    Ok(w.add_participant_typed(block).ok())
+}
+
+/// The arguments in fixed point, `None` when one of them is not a number it can hold.
+#[cfg(any(feature = "wasm", test))]
+fn split_block_config(a: &SplitBlockArgs) -> Option<(SplitBlockConfig, Vec3Fix)> {
+    let value = |x: f64| within(x, SPLIT_MAX_VALUE);
+    let [x, y, z] = a.top;
+    let config = SplitBlockConfig {
+        arm: value(a.arm)?,
+        width: value(a.width)?,
+        height: value(a.height)?,
+        notch: value(a.notch)?,
+        notch_depth: value(a.notch_depth)?,
+        cut: value(a.cut)?,
+        stiffness: value(a.stiffness)?,
+        toughness: value(a.toughness)?,
+        density: value(a.density)?,
+        strength: value(a.strength)?,
+        friction: value(a.friction)?,
+    };
+    Some((config, Vec3Fix::new(value(x)?, value(y)?, value(z)?)))
+}
+
+/// Why a ball wasn't put on a block's list.
+#[cfg(any(feature = "wasm", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SplitListError {
+    /// The block's own reason
+    Block(SplitBlockError),
+    /// The world slows the ball down by itself: to the law that is a push in every frame
+    Damping,
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl SplitListError {
+    /// A word for the reason.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Damping => "damping",
+            Self::Block(why) => match why.word() {
+                Some(word) => word,
+                None => "range",
+            },
+        }
+    }
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl core::fmt::Display for SplitListError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Damping => f.write_str("this world slows the ball down in every frame: make the world with `new` and set its gravity afterwards"),
+            Self::Block(why) => why.fmt(f),
+        }
+    }
+}
+
+/// Put body `body` on the list of the split block at participant `index`, with the mass and the
+/// collision radius it has now. `None` when that participant is no split block, the body isn't there
+/// or doesn't move by forces, or the world has a fault recorded; on a refusal nothing changes.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn list_split_ball(
+    w: &mut PhysicsWorld,
+    index: usize,
+    body: usize,
+) -> Option<Result<(), SplitListError>> {
+    if w.fault().is_some() {
+        return None;
+    }
+    w.participant_as::<SplitBlockParticipant, _>(index, |_| ())?;
+    let b = *w.bodies.get(body)?;
+    if b.body_type != BodyType::Dynamic || b.inv_mass <= Fix128::ZERO {
+        return None;
+    }
+    // as the world's damping of a frame counts them: at 0 it multiplies by exactly 1
+    if !(w.config.damping_rate + b.linear_damping_rate).is_zero() {
+        return Some(Err(SplitListError::Damping));
+    }
+    let (id, radius) = (w.body_stable_id(body)?, w.radius_in_use(body)?);
+    let mass = Fix128::ONE / b.inv_mass;
+    w.with_participant_mut::<SplitBlockParticipant, _>(index, |s| {
+        s.add_ball(id, mass, radius, b.position)
+            .map_err(SplitListError::Block)
+    })
+    .ok()
+}
+
+/// Take body `body` off the list of the split block at participant `index`
+/// ([`SplitBlockParticipant::remove_ball`]). `false`, and nothing changes, when it isn't on it or the
+/// world has a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn unlist_split_ball(w: &mut PhysicsWorld, index: usize, body: usize) -> bool {
+    let Some(id) = w.body_stable_id(body).filter(|_| w.fault().is_none()) else {
+        return false;
+    };
+    w.with_participant_mut::<SplitBlockParticipant, _>(index, |s| s.remove_ball(id))
+        .unwrap_or(false)
+}
+
+/// Depth of the crack's tip (m), and in joules what splitting took, what rubbed away, what was lost
+/// otherwise, what others gave, what the arms hold and what is set aside of the ball's motion, of the
+/// split block at participant `index`. `None` when that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn split_block_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 7]> {
+    w.participant_as::<SplitBlockParticipant, _>(index, |s| {
+        let l = s.ledger();
+        let store = s.ball().map_or(Fix128::ZERO, |b| b.store);
+        let all = [
+            s.tip(),
+            l.split,
+            l.rubbed,
+            l.lost,
+            l.others,
+            s.held_energy(),
+            store,
+        ];
+        all.map(Fix128::to_f64)
+    })
+}
+
+/// How the arms of the split block at participant `index` are bent, as `[depth, left, right, length]`
+/// of [`SplitBend`]. `None` when that participant is not one or no ball touches it.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn split_block_bend(w: &PhysicsWorld, index: usize) -> Option<[f64; 4]> {
+    let SplitBend {
+        depth,
+        left,
+        right,
+        length,
+    } = w.participant_as::<SplitBlockParticipant, _>(index, SplitBlockParticipant::bend)??;
+    Some([depth, left, right, length].map(Fix128::to_f64))
+}
+
+/// The ball of a split block: its body, where it is, its depth, its places across and along (m) and
+/// its speeds in the same order (m/s), what puts its end outside the law, and whether the law was held
+/// against arms with mass for this drop.
+#[cfg(any(feature = "wasm", test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SplitBallSeen {
+    pub(crate) body: usize,
+    pub(crate) at: &'static str,
+    pub(crate) motion: [f64; 6],
+    pub(crate) outside: Option<&'static str>,
+    pub(crate) compared: bool,
+}
+
+/// The ball of the split block at participant `index`. `None` when that participant is not one, has
+/// no ball, or its ball has left the world.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn split_ball(w: &PhysicsWorld, index: usize) -> Option<SplitBallSeen> {
+    w.participant_as::<SplitBlockParticipant, _>(index, |s| {
+        let b = s.ball()?;
+        Some(SplitBallSeen {
+            body: body_with_id(w, s.listed()?)?,
+            at: b.at.word(),
+            motion: [
+                b.down,
+                b.across,
+                b.along,
+                b.speed_down,
+                b.speed_across,
+                b.speed_along,
+            ]
+            .map(Fix128::to_f64),
+            outside: s.outside().map(|mark| mark.word()),
+            compared: s.compared(),
+        })
+    })?
+}
+
+/// The index now of the body with the stable id `id`.
+#[cfg(any(feature = "wasm", test))]
+fn body_with_id(w: &PhysicsWorld, id: u64) -> Option<usize> {
+    (0..w.bodies.len()).find(|i| w.body_stable_id(*i) == Some(id))
+}
+
+/// Which split block refused a step, and its ball.
+#[cfg(any(feature = "wasm", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SplitStop {
+    pub(crate) index: usize,
+    pub(crate) body: usize,
+    pub(crate) refusal: SplitRefusal,
+}
+
+/// Why the split block a step's fault names refused, `None` when the fault names none. To be asked
+/// before the world is taken back: the block forgets it with that.
+#[cfg(any(feature = "wasm", test))]
+fn split_refusal(w: &PhysicsWorld, e: &StepError) -> Option<SplitStop> {
+    let (StepError::FaultRaised(fault) | StepError::Faulted(fault)) = e else {
+        return None;
+    };
+    let WorldFault::Participant { index, .. } = fault else {
+        return None;
+    };
+    let refusal =
+        w.participant_as::<SplitBlockParticipant, _>(*index, |s| s.last_refusal().copied())??;
+    Some(SplitStop {
+        index: *index,
+        body: body_with_id(w, refusal.ball)?,
+        refusal,
+    })
+}
+
 /// Units of work, in 1/1024, of a land with rivers: for each cell in each of its steps, for each of
 /// its steps, and once for a step of the world, however many of its own it takes in it. The least
 /// that no time measured of the dearest of four kinds of land is above, a time being the middle
@@ -3572,12 +3910,14 @@ fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
 pub(crate) struct StepRefusal {
     pub(crate) error: StepStop,
     pub(crate) film: Option<FilmRefusal>,
+    pub(crate) split: Option<SplitStop>,
     pub(crate) unchanged: bool,
 }
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 10] = [
+const TAKEN_BACK: [ParticipantKind; 11] = [
+    SPLIT_BLOCK_PARTICIPANT_KIND,
     RIVER_LAND_PARTICIPANT_KIND,
     ATOM_BOX_PARTICIPANT_KIND,
     BIMETAL_STRIP_PARTICIPANT_KIND,
@@ -3591,8 +3931,8 @@ const TAKEN_BACK: [ParticipantKind; 10] = [
 ];
 
 /// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block, a drag
-/// medium, a gas tube, a box of atoms, a melting box, a strip of two metals or a land with rivers a
-/// step that ran into a fault is taken back: the world is written to bytes before the step and read
+/// medium, a gas tube, a box of atoms, a melting box, a strip of two metals, a land with rivers or a
+/// block that a ball splits a step that ran into a fault is taken back: the world is written to bytes before the step and read
 /// back from them, so a film that refuses its work, or another of them that leaves its range,
 /// leaves nothing half stepped and no fault recorded. A step too long for a wave field, a soft
 /// block, a gas tube, a box of atoms, a melting box, a strip of two metals or a land with rivers
@@ -3611,6 +3951,7 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
         return Err(Box::new(StepRefusal {
             error,
             film: None,
+            split: None,
             unchanged: true,
         }));
     }
@@ -3627,6 +3968,7 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
         return Ok(());
     };
     let film = film_refusal(w, &error);
+    let split = split_refusal(w, &error);
     let error = match error {
         // its one fault in a step of positive length is the limit it was given
         StepError::FaultRaised(WorldFault::Participant { kind, .. })
@@ -3641,6 +3983,7 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
     Err(Box::new(StepRefusal {
         error,
         film,
+        split,
         unchanged,
     }))
 }
@@ -7716,6 +8059,391 @@ mod tests {
             hex,
             "b6463d7296429c889d019032e55725ef300283d6e13b49a374e3c99bbe961029"
         );
+    }
+
+    /// A block whose upper face is 2 m high at the world's middle.
+    const SPLIT_BLOCK: SplitBlockArgs = SplitBlockArgs {
+        top: [0.0, 2.0, 0.0],
+        arm: 0.01,
+        width: 0.005,
+        height: 0.3,
+        notch: 0.008_325,
+        notch_depth: 0.015,
+        cut: 0.19,
+        stiffness: 1.82e9,
+        toughness: 380.0,
+        density: 1190.0,
+        strength: 1.6e8,
+        friction: 0.24,
+    };
+    /// Mass (kg) and radius (m) of its ball.
+    const SPLIT_BALL: (f64, f64) = (0.2082, 0.0185);
+
+    /// A world as `new WasmPhysicsWorld()` makes it, with a block and a ball `down` under its top
+    /// and `across` beside the middle that is not listed yet.
+    fn split_world(substeps: usize, down: f64, across: f64) -> (PhysicsWorld, usize) {
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let fix = Fix128::from_f64;
+        w.config.gravity = Vec3Fix::new(Fix128::ZERO, fix(-9.81), Fix128::ZERO);
+        assert!(set_substeps(&mut w, substeps));
+        assert_eq!(add_split_block(&mut w, &SPLIT_BLOCK), Ok(Some(0)));
+        let place = Vec3Fix::new(fix(across), fix(2.0 - down), Fix128::ZERO);
+        let ball = w.add_body(RigidBody::new_dynamic(place, fix(SPLIT_BALL.0)));
+        assert!(set_collision_radius(&mut w, ball, SPLIT_BALL.1));
+        (w, ball)
+    }
+
+    /// The height a ball is let go at to touch with `speed`, as a depth.
+    fn split_start(speed: f64) -> f64 {
+        let notch = SPLIT_BLOCK.notch;
+        -(SPLIT_BALL.1 * SPLIT_BALL.1 - notch * notch).sqrt() - speed * speed / (2.0 * 9.81)
+    }
+
+    /// A block costs its searches and the contacts read off, whether it has a ball or not.
+    #[test]
+    fn a_split_block_is_charged_and_refused_past_the_work() {
+        // oracle: 70 n + 400 searches and 65 n + 90 contacts read off, each at its weight
+        let charge = |n: usize| (50_494 * (70 * n + 400) + 4656 * (65 * n + 90)).div_ceil(1024);
+        assert!(charge(8) <= RESIDENT_MAX_WORK && 2 * charge(8) > RESIDENT_MAX_WORK);
+        let (mut w, ball) = split_world(8, split_start(1.7), 0.0);
+        assert_eq!(residents_work(&mut w, 8), Some(charge(8)));
+        assert_eq!(list_split_ball(&mut w, 0, ball), Some(Ok(())));
+        assert_eq!(residents_work(&mut w, 8), Some(charge(8)));
+        assert_eq!(residents_work(&mut w, 4), Some(charge(4)));
+        let before = w.snapshot_world();
+        assert_eq!(add_split_block(&mut w, &SPLIT_BLOCK), Ok(None));
+        assert_eq!(w.snapshot_world(), before);
+    }
+
+    /// At 8 substeps a block leaves 15,424 units. A pull, a drag medium and a tube of gas beside it fit
+    /// to the last of them, and with one unit more the last to come is refused, whichever that is.
+    #[test]
+    fn a_split_block_and_others_fit_to_the_last_unit() {
+        // oracle: 5 a pair and substep, 9 a body and 9 more a substep, 361 and 65 a cell in one gas step
+        let charge = |gas: usize, pulls: usize, dragged: usize| {
+            let tube = if gas > 0 { 361 + 65 * gas } else { 0 };
+            50_112 + tube + 8 * (5 * pulls + 9 * (dragged + 1))
+        };
+        let cases = [
+            (0, 4, 211, 65_536),
+            (15, 3, 193, 65_536),
+            (8, 9, 196, 65_537),
+            (0, 6, 210, 65_544),
+        ];
+        for (gas, pulls, dragged, sum) in cases {
+            assert_eq!(charge(gas, pulls, dragged), sum);
+            for block_last in [false, true] {
+                let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                let at = |x: usize, y: i64| {
+                    Vec3Fix::new(
+                        Fix128::from_int(x as i64),
+                        Fix128::from_int(y),
+                        Fix128::ZERO,
+                    )
+                };
+                // one free body, drawn by `pulls` fixed ones
+                for i in 0..pulls {
+                    w.add_body(RigidBody::new_static(at(i, 50)));
+                }
+                for i in 0..dragged {
+                    w.add_body(RigidBody::new_dynamic(at(i, 20), Fix128::ONE));
+                }
+                let pulled: Vec<u32> = (0..=pulls as u32).collect();
+                let mut masses = vec![1.0; pulls];
+                masses.push(0.0);
+                let others: Vec<u32> = (0..dragged).map(|i| (pulls + i) as u32).collect();
+                let nbody = NBodyArgs {
+                    bodies: &pulled,
+                    fixed_masses: &masses,
+                    g: 1.0,
+                    softening: 0.5,
+                };
+                let medium = DragMediumArgs {
+                    mass: 1000.0,
+                    velocity: [0.0; 3],
+                    bodies: &others,
+                    coefficients: &vec![0.001; dragged],
+                };
+                if !block_last {
+                    assert_eq!(add_split_block(&mut w, &SPLIT_BLOCK), Ok(Some(0)));
+                }
+                assert!(add_nbody(&mut w, &nbody).is_some());
+                if gas > 0 {
+                    assert!(tube_at_rest(&mut w, gas, 1.0, 1.0).is_some());
+                }
+                if block_last {
+                    assert!(add_drag_medium(&mut w, &medium).is_some());
+                }
+                let before = w.snapshot_world();
+                let taken = if block_last {
+                    add_split_block(&mut w, &SPLIT_BLOCK).expect("a block that can be")
+                } else {
+                    add_drag_medium(&mut w, &medium)
+                };
+                let what = (gas, pulls, dragged, block_last);
+                assert_eq!(taken.is_some(), sum == 65_536, "{what:?}");
+                if taken.is_some() {
+                    assert_eq!(residents_work(&mut w, 8), Some(sum), "{what:?}");
+                } else {
+                    assert_eq!(w.snapshot_world(), before, "{what:?}");
+                }
+            }
+        }
+    }
+
+    /// The work is measured up to 8 substeps: 9 are refused with a block there, and a block with 9
+    /// there, by name and with nothing changed. A world without a block takes 9.
+    #[test]
+    fn a_split_block_takes_no_more_substeps_than_measured() {
+        let same = |w: &mut PhysicsWorld, call: &mut dyn FnMut(&mut PhysicsWorld)| {
+            let before = (w.snapshot_world(), w.state_digest(), w.config.substeps);
+            call(w);
+            assert_eq!(
+                (w.snapshot_world(), w.state_digest(), w.config.substeps),
+                before
+            );
+        };
+        let (mut w, ball) = split_world(8, split_start(1.7), 0.0);
+        for listed in [false, true] {
+            if listed {
+                assert_eq!(list_split_ball(&mut w, 0, ball), Some(Ok(())));
+            }
+            for n in [9, 10, 64, usize::MAX] {
+                same(&mut w, &mut |w| assert!(!set_substeps(w, n), "{n}"));
+                assert!(split_past_measured(&w, n));
+            }
+        }
+        for n in [4, 7, 8] {
+            assert!(!split_past_measured(&w, n));
+            assert!(set_substeps(&mut w, n), "{n}");
+        }
+        let mut nine = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        assert!(set_substeps(&mut nine, 9) && !split_past_measured(&nine, 9));
+        same(&mut nine, &mut |w| {
+            assert_eq!(
+                add_split_block(w, &SPLIT_BLOCK),
+                Err(SplitAddError::Substeps)
+            );
+        });
+        assert_eq!(SplitAddError::Substeps.word(), "substeps");
+        assert!(SplitAddError::Substeps
+            .to_string()
+            .contains("measured up to 8"));
+        assert!(set_substeps(&mut nine, 8));
+        assert_eq!(add_split_block(&mut nine, &SPLIT_BLOCK), Ok(Some(0)));
+    }
+
+    /// A bad number is refused without a word, a block that can't work with one, and nothing changes.
+    #[test]
+    fn a_split_block_with_a_bad_number_is_refused() {
+        type Change = fn(&mut SplitBlockArgs, f64);
+        let changes: [Change; 14] = [
+            |a, v| a.top[0] = v,
+            |a, v| a.top[1] = v,
+            |a, v| a.top[2] = v,
+            |a, v| a.arm = v,
+            |a, v| a.width = v,
+            |a, v| a.height = v,
+            |a, v| a.notch = v,
+            |a, v| a.notch_depth = v,
+            |a, v| a.cut = v,
+            |a, v| a.stiffness = v,
+            |a, v| a.toughness = v,
+            |a, v| a.density = v,
+            |a, v| a.strength = v,
+            |a, v| a.friction = v,
+        ];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let before = w.snapshot_world();
+        for (k, change) in changes.iter().enumerate() {
+            for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0e19, -1.0e19] {
+                let mut a = SPLIT_BLOCK;
+                change(&mut a, bad);
+                assert_eq!(add_split_block(&mut w, &a), Ok(None), "{k}: {bad}");
+            }
+        }
+        for (cut, strength, why) in [
+            (0.285, 1.6e8, SplitBlockError::Through),
+            (0.06, 1.6e8, SplitBlockError::Short),
+            (0.19, 1.0e7, SplitBlockError::Weak),
+        ] {
+            let a = SplitBlockArgs {
+                cut,
+                strength,
+                ..SPLIT_BLOCK
+            };
+            assert_eq!(add_split_block(&mut w, &a), Err(SplitAddError::Block(why)));
+        }
+        assert_eq!(w.snapshot_world(), before);
+        // no block there
+        assert_eq!(split_block_state(&w, 0), None);
+        assert_eq!(split_block_bend(&w, 0), None);
+        assert_eq!(split_ball(&w, 0), None);
+        assert_eq!(list_split_ball(&mut w, 0, 0), None);
+        assert!(!unlist_split_ball(&mut w, 0, 0));
+    }
+
+    /// A ball that can't go on the list leaves the world as it was, and so does one in a world that
+    /// slows every motion down.
+    #[test]
+    fn a_ball_that_a_split_block_does_not_take_is_refused_by_name() {
+        let (mut w, ball) = split_world(8, 0.15, 0.0);
+        let still = w.add_body(RigidBody::new_static(Vec3Fix::from_int(0, 9, 0)));
+        let before = w.snapshot_world();
+        let deep = SplitListError::Block(SplitBlockError::Deep);
+        assert_eq!(list_split_ball(&mut w, 0, ball), Some(Err(deep)));
+        assert_eq!(deep.word(), "deep");
+        let far = SplitListError::Block(SplitBlockError::Place);
+        assert_eq!(far.word(), "range");
+        for body in [still, still + 1, usize::MAX] {
+            assert_eq!(list_split_ball(&mut w, 0, body), None);
+        }
+        assert_eq!(list_split_ball(&mut w, 1, ball), None);
+        assert_eq!(w.snapshot_world(), before);
+        let damped = SplitListError::Damping;
+        assert_eq!(damped.word(), "damping");
+        assert!(damped.to_string().contains("`new`"));
+        let little = Fix128::from_ratio(1, 1 << 40);
+        for (world, own, taken) in [
+            (little, Fix128::ZERO, false),
+            (Fix128::ZERO, little, false),
+            (Fix128::ZERO, Fix128::ZERO, true),
+            // together they are none
+            (little, -little, true),
+        ] {
+            let (mut slow, ball) = split_world(8, split_start(1.7), 0.0);
+            slow.config.damping_rate = world;
+            slow.bodies[ball].linear_damping_rate = own;
+            let before = slow.snapshot_world();
+            let said = list_split_ball(&mut slow, 0, ball);
+            assert_eq!(said, Some(if taken { Ok(()) } else { Err(damped) }));
+            assert_eq!(slow.snapshot_world() == before, !taken);
+        }
+    }
+
+    /// Damping that begins once the ball is on the list: in the air it only makes the ball touch
+    /// slower, as any push there does, and from the first touch on it marks the drop as pushed.
+    #[test]
+    fn damping_that_begins_later_marks_the_drop() {
+        for touching in [false, true] {
+            let (mut w, ball) = split_world(8, split_start(1.7), 0.0);
+            assert_eq!(list_split_ball(&mut w, 0, ball), Some(Ok(())));
+            let at = |w: &PhysicsWorld| split_ball(w, 0).map(|b| b.at);
+            for _ in 0..if touching { 14 } else { 1 } {
+                assert!(step_world(&mut w, frame()).is_ok());
+            }
+            assert_eq!(at(&w), Some(if touching { "in" } else { "free" }));
+            w.config.damping_rate = -Fix128::from_ratio(99, 100).ln() * Fix128::from_int(60);
+            let mut before_touch = 0;
+            for _ in 0..60 {
+                assert!(step_world(&mut w, frame()).is_ok());
+                if at(&w) == Some("free") {
+                    assert_eq!(split_ball(&w, 0).and_then(|b| b.outside), None);
+                    before_touch += 1;
+                }
+            }
+            assert_eq!(before_touch > 5, !touching, "{before_touch}");
+            let seen = split_ball(&w, 0).expect("the ball");
+            assert_eq!((seen.outside, seen.compared), (Some("pushed"), false));
+        }
+    }
+
+    /// A world that is full with the block alone takes its ball and every step of the drop, and
+    /// reading how the arms are bent leaves the world as it is.
+    #[test]
+    fn a_ball_that_comes_later_costs_nothing_more() {
+        let (mut w, ball) = split_world(8, split_start(1.7), 0.0);
+        // attractions that leave less than a pair's work
+        let left = RESIDENT_MAX_WORK - residents_work(&mut w, 8).expect("the block's work");
+        let mut pairs = left / (8 * NBODY_PAIR_WORK);
+        assert!(pairs > 1);
+        while pairs > 0 {
+            let n = (2..).take_while(|n| n * (n - 1) / 2 <= pairs).last();
+            let n = n.expect("a pair at least");
+            let ids: Vec<u32> = (0..n)
+                .map(|k| {
+                    let far = Vec3Fix::from_int(1000 + 10 * k as i64, 0, 10 * pairs as i64);
+                    w.add_body(RigidBody::new_dynamic(far, Fix128::ONE)) as u32
+                })
+                .collect();
+            let args = NBodyArgs {
+                bodies: &ids,
+                fixed_masses: &vec![0.0; n],
+                g: 1.0,
+                softening: 0.5,
+            };
+            assert!(add_nbody(&mut w, &args).is_some());
+            pairs -= n * (n - 1) / 2;
+        }
+        let full = residents_work(&mut w, 8).expect("the work of all");
+        assert!(RESIDENT_MAX_WORK - full < 8 * NBODY_PAIR_WORK);
+        assert_eq!(list_split_ball(&mut w, 0, ball), Some(Ok(())));
+        let mut bent = 0;
+        for _ in 0..60 {
+            assert!(step_world(&mut w, frame()).is_ok());
+            assert_eq!(residents_work(&mut w, 8), Some(full));
+            let digest = w.state_digest();
+            bent += u32::from(split_block_bend(&w, 0).is_some());
+            assert_eq!(w.state_digest(), digest);
+        }
+        assert!(bent > 30, "{bent}");
+        assert_eq!(split_ball(&w, 0).map(|b| b.at), Some("held"));
+    }
+
+    /// A step that the block refuses is taken back whole, and says which block, which body and why.
+    #[test]
+    fn a_step_that_a_split_block_refuses_is_taken_back() {
+        let (mut w, ball) = split_world(8, split_start(1.7), 0.0);
+        assert_eq!(list_split_ball(&mut w, 0, ball), Some(Ok(())));
+        for _ in 0..14 {
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        assert_eq!(
+            split_ball(&w, 0).map(|b| (b.body, b.at)),
+            Some((ball, "in"))
+        );
+        let down = w.config.gravity;
+        w.config.gravity.x = Fix128::ONE;
+        let before = w.snapshot_world();
+        for _ in 0..2 {
+            let refusal = step_world(&mut w, frame()).expect_err("gravity at a slant");
+            assert!(refusal.unchanged && refusal.film.is_none());
+            let stop = refusal.split.expect("the block refused");
+            assert_eq!((stop.index, stop.body), (0, ball));
+            assert_eq!(stop.refusal.reason.word(), "gravity");
+            assert_eq!(w.snapshot_world(), before);
+            assert!(w.fault().is_none());
+        }
+        w.config.gravity = down;
+        assert!(step_world(&mut w, frame()).is_ok());
+        assert_eq!(split_ball(&w, 0).and_then(|b| b.outside), None);
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the split block's digest): a ball that is thrown into a block with 1.7 m/s, and one that
+    /// falls by, 60 steps.
+    #[test]
+    fn a_split_block_ends_on_the_pinned_digest() {
+        let (mut w, ball) = split_world(8, split_start(1.7), 0.0);
+        assert_eq!(list_split_ball(&mut w, 0, ball), Some(Ok(())));
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(1, 5, 0),
+            Fix128::from_int(2),
+        ));
+        for _ in 0..60 {
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        let seen = split_ball(&w, 0).expect("the ball");
+        assert_eq!((seen.at, seen.outside, seen.compared), ("held", None, true));
+        let [tip, ..] = split_block_state(&w, 0).expect("the block");
+        // the same step in a separate program in double precision
+        assert!((tip - 0.241_298_213_9).abs() < 1.0e-9, "{tip}");
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, "SPLIT_DIGEST");
     }
 
     /// `n³` atoms at rest on a cubic lattice, 1.25 apart, in their own units times `diameter`.

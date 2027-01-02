@@ -709,6 +709,64 @@ fn a_hand_lets_go_above_the_line_and_in_the_middle_only() {
     assert_eq!(all, 10);
 }
 
+/// The reading for a picture against [`SplitArms::touch`], to the last bit. That is the crate's own
+/// contact, so this shows that the right figures come out, not that the contact is right: the tests
+/// of the contact do. Off the middle, from the shape alone: with both arms touched they stand as far
+/// apart as the ball is off it twice, and with one touched the other isn't bent at all.
+#[test]
+fn the_arms_are_bent_as_the_contact_says() {
+    let (mut compared, mut apart) = (0, 0);
+    for (friction, throw) in [(0.24, 1.7), (0.26, 1.4), (0.2, 2.0)] {
+        let law = arms(&usual(friction));
+        let mut s = Scene::thrown(friction, 1, throw);
+        s.dt = Fix128::from_ratio(1, 480);
+        for _ in 0..600 {
+            s.step();
+            let digest = s.world.state_digest();
+            let (bend, ball, tip) = s.with(|b| (b.bend(), *b.ball().expect("a ball"), b.tip()));
+            assert_eq!(digest, s.world.state_digest());
+            let touch = law.touch(ball.down, tip);
+            let Some(bend) = bend else {
+                let none = matches!(ball.at, SplitPlace::Free | SplitPlace::Through);
+                assert!(none || touch.is_none(), "{:?}", ball.at);
+                continue;
+            };
+            let touch = touch.expect("a contact");
+            let want = [touch.depth, touch.open, touch.open, touch.arm];
+            assert_eq!([bend.depth, bend.left, bend.right, bend.length], want);
+            compared += 1;
+        }
+    }
+    let mut alone = [0, 0];
+    for (side, off) in [0.003, -0.003].into_iter().enumerate() {
+        let mut s = Scene::with_ball(&usual(0.24), 1, [-0.03, off, 0.0]);
+        // so short that the ball is seen before it has reached the other arm
+        s.dt = Fix128::from_ratio(1, 4800);
+        for _ in 0..600 {
+            s.step();
+            let (bend, across) = s.with(|b| (b.bend(), b.ball().expect("a ball").across));
+            let Some(bend) = bend else { continue };
+            // off to larger x, that arm is the near one
+            let (near, far) = if off > 0.0 {
+                (bend.right, bend.left)
+            } else {
+                (bend.left, bend.right)
+            };
+            assert!(near > Fix128::ZERO, "{near:?}");
+            if far.is_zero() {
+                alone[side] += 1;
+            } else {
+                let wrong = (bend.right - bend.left - across.double()).abs();
+                assert!(wrong <= LAST_PLACE.double(), "{wrong:?}");
+                apart += 1;
+            }
+        }
+    }
+    println!("bent as the contact says: {compared} substeps; off the middle both arms {apart}, one {alone:?}");
+    assert!(compared > 900 && apart > 500, "{compared} {apart}");
+    assert!(alone.iter().all(|n| *n > 15), "{alone:?}");
+}
+
 /// oracle: the same world carried on without saving and loading. Every frame of every way is saved,
 /// loaded into a world of its own and carried on; none may be refused.
 #[test]

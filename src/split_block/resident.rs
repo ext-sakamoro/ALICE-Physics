@@ -11,7 +11,7 @@
 //! world goes on turning the ball as if the block weren't there.
 
 use super::{SplitArms, SplitBall, SplitBlock, SplitBlockConfig, SplitBlockError, SplitFall};
-use super::{SplitPlace, LAST};
+use super::{SplitBend, SplitPlace, LAST};
 use crate::math::{Fix128, Vec3Fix};
 use crate::math_util::{held, past};
 use crate::solver::{free_linear_substep, RigidBody};
@@ -369,6 +369,25 @@ impl SplitBlockParticipant {
     #[must_use]
     pub fn arms(&self) -> Option<&SplitArms> {
         self.listed.as_ref().map(|l| &l.arms)
+    }
+
+    /// What the arms hold with the listed ball (J), 0 without one. With the ball's motion, its height,
+    /// its [`SplitBall::store`] and the [`Self::ledger`] the energies add up.
+    #[must_use]
+    pub fn held_energy(&self) -> Fix128 {
+        self.listed
+            .as_ref()
+            .filter(|l| !gone(l.ball.at))
+            .map_or(Fix128::ZERO, |l| l.arms.energy_with(&l.ball))
+    }
+
+    /// How the arms are bent, `None` while no ball touches them.
+    #[must_use]
+    pub fn bend(&self) -> Option<SplitBend> {
+        self.listed
+            .as_ref()
+            .filter(|l| !gone(l.ball.at) && l.touched)
+            .and_then(|l| l.arms.bend_with(&l.ball))
     }
 
     /// Why the law doesn't claim where the listed ball ends, `None` while it does.

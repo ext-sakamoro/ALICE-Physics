@@ -4801,3 +4801,362 @@ test("lands share the budget, and a step too long for them leaves the world as i
   for (let i = 0; i < 10; i++) w.step(DT);
   assert.equal(landOf(w, 0).steps, Math.floor((10 * 1e4) / 60 / 10));
 });
+
+// ---- blocks that a ball splits (addSplitBlock)
+
+const SPLIT = { x: 0, y: 2, z: 0, arm: 0.01, width: 0.005, height: 0.3, notch: 0.008325, notchDepth: 0.015, cut: 0.19, stiffness: 1.82e9, toughness: 380, density: 1190, strength: 1.6e8, friction: 0.24 };
+const addSplit = (w, o = {}) => {
+  const t = { ...SPLIT, ...o };
+  return w.addSplitBlock(t.x, t.y, t.z, t.arm, t.width, t.height, t.notch, t.notchDepth, t.cut, t.stiffness, t.toughness, t.density, t.strength, t.friction);
+};
+const BALL = { mass: 0.2082, radius: 0.0185 };
+// depth of the centre when the ball touches both edges of the notch: below 0, above the top
+const TOUCH = -Math.sqrt(BALL.radius * BALL.radius - SPLIT.notch * SPLIT.notch);
+const SPLIT_G = 9.81;
+const splitWorld = (substeps = 8) => {
+  const w = new WasmPhysicsWorld();
+  w.setGravity(0, -SPLIT_G, 0);
+  w.setSubsteps(substeps);
+  return w;
+};
+// a ball at rest with its centre `down` under the top
+const splitBallAt = (w, down, across = 0, { mass, radius } = BALL) => {
+  const ball = w.addDynamicBody(SPLIT.x + across, SPLIT.y - down, SPLIT.z, mass);
+  assert.equal(w.setCollisionRadius(ball, radius), true);
+  return ball;
+};
+// a block and a ball let go so high that it touches with `speed`
+const splitDrop = (speed, o = {}, substeps = 8) => {
+  const w = splitWorld(substeps);
+  assert.equal(addSplit(w, o), 0);
+  const start = TOUCH - (speed * speed) / (2 * SPLIT_G);
+  const ball = splitBallAt(w, start);
+  assert.equal(w.listSplitBall(0, ball), true);
+  return { w, ball, start };
+};
+const splitOf = (w, i = 0) => {
+  const [tip, split, rubbed, lost, others, held, store] = w.splitBlockState(i);
+  const [down, across, along, speedDown, speedAcross, speedAlong] = w.splitBallMotion(i) ?? [];
+  const [depth, left, right, length] = w.splitBlockBend(i) ?? [];
+  return { tip, split, rubbed, lost, others, held, store, down, across, along, speedDown, speedAcross, speedAlong, depth, left, right, length };
+};
+const throwsNamed = (name, call) => assert.throws(call, (e) => e instanceof Error && e.name === name && e.message.length > 0, name);
+
+// oracle: thin arms, worked out here from the numbers the page gets. Each is a beam of E I that leans by
+// 3 W / (2 C) where the ball pushes it, both hold 3 E I W^2 / C^3, the crack stands where
+// C^4 = 9 E I W^2 / (toughness * width), and C reaches 0.677 arms below its tip. The ball touches a
+// leaning arm at R / sqrt(1 + lean^2) beside its centre. Motion is counted as the step counts it,
+// m (v^2 + g h v) / 2 with h the substep, and starts as nothing but height
+test("a ball splits a block as far as thin arms in balance say, and the energies add up in every frame", () => {
+  const rigid = (SPLIT.stiffness * SPLIT.width * SPLIT.arm ** 3) / 12;
+  const taken = SPLIT.toughness * SPLIT.width;
+  let compared = 0;
+  const ends = [];
+  for (const [friction, speed] of [[0.24, 1.7], [0.26, 1.4], [0.2, 2]]) {
+    const { w, ball, start } = splitDrop(speed, { friction });
+    assert.equal(w.splitBallPlace(0), "free");
+    assert.equal(w.splitBallBody(0), ball);
+    assert.deepEqual([w.splitBlockBend(0), w.splitBallOutside(0), w.splitBallCompared(0)], [undefined, undefined, false]);
+    for (let frame = 0; frame < 90; frame++) {
+      w.step(DT);
+      const at = w.splitBallPlace(0);
+      const s = splitOf(w);
+      if (at === "free") continue;
+      const motion = (BALL.mass * (s.speedDown ** 2 + (SPLIT_G * s.speedDown) / 480)) / 2;
+      const sum = motion - BALL.mass * SPLIT_G * (s.down - start) + s.held + s.store + s.split + s.rubbed + s.lost - s.others;
+      near(sum, 0, 1e-11, `${friction}, frame ${frame}: the energies`);
+      near(s.split, taken * (s.tip - SPLIT.cut), 1e-12, "splitting");
+      assert.equal(s.others, 0);
+      assert.equal(w.splitBallCompared(0), true);
+      assert.equal(w.splitBallOutside(0), undefined);
+      if (at === "through") continue;
+      near(pos(w, ball)[1], SPLIT.y - s.down, 1e-12, "the body");
+      assert.deepEqual([s.across, s.along, s.left], [0, 0, s.right]);
+      // below the notch, once the crack runs
+      if (s.tip === SPLIT.cut || s.depth <= SPLIT.notchDepth) continue;
+      const lean = (3 * s.left) / (2 * s.length);
+      const slant = Math.sqrt(1 + lean * lean);
+      near(s.left, BALL.radius / slant, 1e-12, "how far aside");
+      near(s.depth, s.down + (BALL.radius * lean) / slant, 1e-12, "where it touches");
+      near(s.length, ((9 * rigid * s.left ** 2) / taken) ** 0.25, 1e-12, "the crack in balance");
+      near(s.tip, s.depth + s.length - 0.677 * SPLIT.arm, 1e-12, "the tip");
+      near(s.held, (3 * rigid * s.left ** 2) / s.length ** 3, 1e-11, "what the arms hold");
+      compared++;
+    }
+    ends.push([w.splitBallPlace(0), splitOf(w).tip]);
+  }
+  assert.ok(compared > 150, `${compared} frames compared`);
+  assert.deepEqual(ends.map((e) => e[0]), ["held", "held", "through"]);
+  assert.equal(ends[2][1], SPLIT.height);
+  // oracle: the same step in a separate program, 241.298214 and 206.552925 mm
+  near(ends[0][1], 0.2412982139, 1e-9, "1.7 m/s");
+  near(ends[1][1], 0.2065529252, 1e-9, "1.4 m/s");
+});
+
+test("a second ball finds the crack of the first one, and a ball in a hand is let go where the hand holds it", () => {
+  const { w, ball } = splitDrop(1.7);
+  for (let i = 0; i < 90; i++) w.step(DT);
+  const before = splitOf(w);
+  assert.equal(w.unlistSplitBall(0, ball), true);
+  assert.equal(w.unlistSplitBall(0, ball), false);
+  const after = splitOf(w);
+  assert.equal(after.tip, before.tip);
+  near(after.lost - before.lost, before.held + before.store, 1e-15, "what the arms held is lost");
+  assert.deepEqual([w.splitBallPlace(0), w.splitBallBody(0), w.splitBallMotion(0), w.splitBlockBend(0), after.held], [undefined, undefined, undefined, undefined, 0]);
+  w.setPosition(ball, 1, 5, 0);
+  const second = splitBallAt(w, 0.03);
+  assert.equal(w.listSplitBall(0, second), true);
+  throwsNamed("listed", () => w.listSplitBall(0, ball));
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const s = splitOf(w);
+  assert.deepEqual([w.splitBallPlace(0), w.splitBallBody(0), s.tip, w.splitBallCompared(0)], ["held", second, before.tip, false]);
+  assert.ok(s.others > 0, "the hand bent the arms");
+});
+
+test("what puts the end of a drop outside the law is said by name", () => {
+  const until = (w, place) => {
+    for (let i = 0; i < 120 && w.splitBallPlace(0) !== place; i++) w.step(DT);
+    assert.equal(w.splitBallPlace(0), place);
+  };
+  const said = {};
+  const end = (what, w) => { w.step(DT); said[what] = [w.splitBallOutside(0), w.splitBallCompared(0)]; };
+  const none = splitDrop(1.7);
+  until(none.w, "in");
+  end("none", none.w);
+  const pushed = splitDrop(1.7);
+  until(pushed.w, "in");
+  pushed.w.applyImpulse(pushed.ball, 0, -0.001, 0);
+  end("pushed", pushed.w);
+  const cut = splitDrop(1.7);
+  until(cut.w, "in");
+  cut.w.setSubsteps(6);
+  end("substep", cut.w);
+  const light = splitDrop(1.7);
+  until(light.w, "in");
+  light.w.setGravity(0, -5, 0);
+  end("gravity", light.w);
+  const fast = splitDrop(12);
+  for (let i = 0; i < 120 && fast.w.splitBallPlace(0) === "free"; i++) fast.w.step(DT);
+  end("fast", fast.w);
+  const aside = splitWorld();
+  addSplit(aside);
+  aside.listSplitBall(0, splitBallAt(aside, TOUCH - 0.1, 0.001));
+  for (let i = 0; i < 120 && aside.splitBallPlace(0) === "free"; i++) aside.step(DT);
+  end("aside", aside);
+  assert.deepEqual(said, { none: [undefined, true], ...Object.fromEntries(["pushed", "substep", "gravity", "fast", "aside"].map((n) => [n, [n, false]])) });
+});
+
+test("a step that a split block refuses names the reason, the block and the ball, and leaves the world as it was", () => {
+  let all = 0;
+  const check = (reason, change, { touching = false, undo } = {}) => {
+    // two bodies and a resident first, so that the block's index isn't the ball's, and neither is 0
+    const w = splitWorld();
+    w.addDynamicBody(50, 0, 0, 1);
+    w.addDynamicBody(60, 0, 0, 1);
+    assert.equal(w.addDragMedium(1, 0, 0, 0, Uint32Array.of(0), Float64Array.of(1)), 0);
+    const block = addSplit(w);
+    const ball = splitBallAt(w, TOUCH - 1.7 ** 2 / (2 * SPLIT_G));
+    assert.deepEqual([block, ball, w.listSplitBall(block, ball)], [1, 2, true]);
+    for (let i = 0; i < 60; i++) {
+      w.step(DT);
+      if (!touching || w.splitBallPlace(block) === "in") break;
+    }
+    assert.equal(w.splitBallPlace(block), touching ? "in" : "free");
+    const dt = change(w, ball) ?? DT;
+    const [bytes, digest] = [Array.from(w.snapshotWorld()), Array.from(w.stateDigest())];
+    for (let again = 0; again < 2; again++) {
+      assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.reason === reason && e.block === block && e.ball === ball && e.message.includes("(world written: false)"), reason);
+      assert.deepEqual([Array.from(w.snapshotWorld()), Array.from(w.stateDigest())], [bytes, digest]);
+    }
+    if (undo) {
+      undo(w, ball);
+      w.step(DT);
+    }
+    all++;
+  };
+  check("substep", () => 1 / 29);
+  check("gravity", (w) => w.setGravity(0.1, -SPLIT_G, 0), { touching: true, undo: (w) => w.setGravity(0, -SPLIT_G, 0) });
+  check("gravity", (w) => w.setGravity(0, 0, 0));
+  check("scale", (w, b) => w.setGravityScale(b, 0.5), { undo: (w, b) => w.setGravityScale(b, 1) });
+  check("ball", (w, b) => { w.setCollisionRadius(b, 0.019); }, { touching: true, undo: (w, b) => w.setCollisionRadius(b, BALL.radius) });
+  check("range", (w, b) => w.setVelocity(b, 0, -1000.5, 0));
+  check("moved", (w, b) => w.setPosition(b, 0, SPLIT.y + 0.2, 0), { touching: true });
+  check("moved", (w, b) => w.setPosition(b, 0, SPLIT.y - 0.05, 0));
+  assert.equal(all, 8);
+  // listed above the block and then carried into the slit, before the first step
+  for (const [reason, down, across] of [["deep", 0.15, 0], ["aside", 0.05, 0.001]]) {
+    const { w, ball } = splitDrop(1.7);
+    w.setPosition(ball, across, SPLIT.y - down, 0);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.step(DT), (e) => e.reason === reason && e.block === 0 && e.ball === ball, reason);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // another refusal has no such names on it
+  const w = new WasmPhysicsWorld();
+  assert.equal(addLand(w, evenly(32, 99999.5), { erodibility: 0 }), 0);
+  assert.throws(() => w.step(STILL), (e) => e.name === "StepError" && !("reason" in e) && !("ball" in e) && !("block" in e));
+});
+
+test("the arguments of a split block and its ball are checked, and nothing is added on a refusal", () => {
+  const w = splitWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const outside = [
+    ...Object.keys(SPLIT).flatMap((k) => odd.map((v) => ({ [k]: v }))),
+    ...["x", "y", "z"].flatMap((k) => [{ [k]: 1000001 }, { [k]: -1000001 }]),
+    { arm: 0.0009 }, { arm: 1.001 }, { width: 0.0009 }, { width: 1.001 }, { height: 10.001 }, { notch: 0.00009 }, { notch: 0.01 }, { notchDepth: 0.00009 }, { notchDepth: 0.191 },
+    { stiffness: 0.9e6 }, { stiffness: 1.1e12 }, { toughness: 0.09 }, { toughness: 1.1e6 }, { density: 0.9 }, { density: 1.1e5 }, { strength: 900 }, { strength: 1.1e12 }, { friction: -0.01 }, { friction: 10.01 },
+  ];
+  assert.equal(outside.length, 14 * 4 + 6 + 19);
+  for (const o of outside) assert.equal(addSplit(w, o), undefined, JSON.stringify(o));
+  throwsNamed("through", () => addSplit(w, { cut: 0.285 }));
+  throwsNamed("short", () => addSplit(w, { cut: 0.06 }));
+  throwsNamed("weak", () => addSplit(w, { strength: 1e7 }));
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // no block there
+  for (const i of [0, 1, 2 ** 32 - 1]) {
+    assert.deepEqual([w.splitBlockState(i), w.splitBlockBend(i), w.splitBallBody(i), w.splitBallPlace(i), w.splitBallMotion(i), w.splitBallOutside(i)], evenly(6, undefined));
+    assert.deepEqual([w.listSplitBall(i, 0), w.unlistSplitBall(i, 0), w.splitBallCompared(i)], evenly(3, false));
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+
+  assert.equal(addSplit(w), 0);
+  const refused = [
+    ["mass", TOUCH - 0.1, 0, { mass: 1e-6, radius: 0.0185 }],
+    ["size", TOUCH - 0.1, 0, { mass: 0.2, radius: 0.008 }],
+    ["bent", TOUCH - 0.1, 0, { mass: 0.2, radius: 0.05 }],
+    ["deep", 0.15, 0, BALL],
+    ["range", -4.1e6, 0, BALL],
+  ];
+  for (const [name, down, across, ball] of refused) {
+    const b = splitBallAt(w, down, across, ball);
+    const held = Array.from(w.snapshotWorld());
+    throwsNamed(name, () => w.listSplitBall(0, b));
+    assert.deepEqual(Array.from(w.snapshotWorld()), held);
+    assert.equal(w.splitBallBody(0), undefined);
+  }
+  const still = w.addStaticBody(0, 5, 0);
+  for (const b of [still, 1000, 2 ** 32 - 1]) assert.equal(w.listSplitBall(0, b), false);
+  // a world that slows every motion down
+  const slow = world();
+  slow.setGravity(0, -SPLIT_G, 0);
+  assert.equal(addSplit(slow), 0);
+  const b = splitBallAt(slow, TOUCH - 0.1);
+  throwsNamed("damping", () => slow.listSplitBall(0, b));
+  assert.equal(slow.splitBallBody(0), undefined);
+});
+
+// oracle: the charge, 70 n + 400 searches and 65 n + 90 contacts read off, each at its weight in 1/1024
+test("a split block takes its share of the budget, with a ball or without", () => {
+  const charge = (n) => Math.ceil((50494 * (70 * n + 400) + 4656 * (65 * n + 90)) / 1024);
+  assert.deepEqual([charge(4), charge(8)], [35123, 50112]);
+  assert.ok(charge(8) <= 65536 && 2 * charge(8) > 65536);
+  const w = splitWorld(8);
+  assert.equal(addSplit(w), 0);
+  const before = w.stateDigest();
+  assert.equal(addSplit(w, { x: 1 }), undefined);
+  assert.deepEqual(w.stateDigest(), before);
+  // two blocks fit as long as both charges do
+  for (const n of [4, 5, 6, 7, 8]) {
+    const v = splitWorld(n);
+    assert.equal(addSplit(v), 0);
+    assert.equal(addSplit(v, { x: 1 }), 2 * charge(n) <= 65536 ? 1 : undefined, `${n}`);
+  }
+  // as many attractions beside it as there is room for, and not one ball more
+  const all = (n) => charge(8) + 5 * ((n * (n - 1)) / 2) * 8;
+  let most = 2;
+  while (all(most + 1) <= 65536) most += 1;
+  assert.ok(most > 2);
+  for (const n of [most, most + 1]) {
+    const v = splitWorld(8);
+    assert.equal(addSplit(v), 0);
+    const ids = Array.from({ length: n }, (_, i) => v.addDynamicBody(10 + i, 0, 0, 1));
+    assert.equal(v.addNBody(Uint32Array.from(ids), new Float64Array(n), 1, 0.1) !== undefined, n === most, `${n}`);
+  }
+});
+
+// oracle: 50112 for the block, 5 a pair and substep, 9 a body and 9 more a substep, 361 and 65 a cell in one gas step
+test("a split block and others beside it fit to the last unit, and not with one more", () => {
+  for (const [gas, pulls, dragged, sum] of [[0, 4, 211, 65536], [15, 3, 193, 65536], [8, 9, 196, 65537], [0, 6, 210, 65544]]) {
+    assert.equal(50112 + (gas && 361 + 65 * gas) + 8 * (5 * pulls + 9 * (dragged + 1)), sum);
+    for (const blockLast of [false, true]) {
+      const w = splitWorld(8);
+      const fixed = Array.from({ length: pulls }, (_, i) => w.addStaticBody(i, 50, 0));
+      const free = Array.from({ length: dragged }, (_, i) => w.addDynamicBody(i, 20, 0, 1));
+      const medium = () => w.addDragMedium(1000, 0, 0, 0, Uint32Array.from(free), new Float64Array(dragged).fill(0.001));
+      if (!blockLast) assert.equal(addSplit(w), 0);
+      const masses = Float64Array.from([...fixed.map(() => 1), 0]);
+      assert.notEqual(w.addNBody(Uint32Array.from([...fixed, free[0]]), masses, 1, 0.5), undefined);
+      if (gas) {
+        const [ones, still] = [new Float64Array(gas).fill(1), new Float64Array(gas)];
+        assert.notEqual(w.addGasTube(1, 1, 1.4, ones, still, ones, false, false), undefined);
+      }
+      if (blockLast) assert.notEqual(medium(), undefined);
+      const before = w.stateDigest();
+      const taken = blockLast ? addSplit(w) : medium();
+      assert.equal(taken !== undefined, sum === 65536, `${[gas, pulls, dragged, blockLast]}`);
+      if (taken === undefined) assert.deepEqual(w.stateDigest(), before);
+    }
+  }
+});
+
+// the block's work is measured up to 8 substeps
+test("a split block refuses more than 8 substeps by name, and a world without one takes them", () => {
+  const same = (w, call) => {
+    const before = [w.stateDigest(), w.snapshotWorld()];
+    call();
+    assert.deepEqual([w.stateDigest(), w.snapshotWorld()], before);
+  };
+  const w = splitWorld(8);
+  assert.equal(addSplit(w), 0);
+  const says = (call) => assert.throws(call, (e) => e.name === "substeps" && e.message.includes("measured up to 8"));
+  for (const n of [9, 64, 2 ** 32 - 1]) same(w, () => says(() => w.setSubsteps(n)));
+  for (const n of [4, 7, 8]) w.setSubsteps(n);
+  const nine = splitWorld(9);
+  same(nine, () => says(() => addSplit(nine)));
+  nine.setSubsteps(8);
+  assert.equal(addSplit(nine), 0);
+});
+
+function splitting() {
+  const { w, ball } = splitDrop(1.7);
+  w.addDynamicBody(1, 5, 0, 2);
+  const run = (n) => { for (let i = 0; i < n; i++) w.step(DT); };
+  return { w, ball, run };
+}
+
+// oracle: binding_api::tests::a_split_block_ends_on_the_pinned_digest runs the same scene natively
+test("a split block's digest is the golden the native platforms compute", () => {
+  const { w, run } = splitting();
+  run(60);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "SPLIT_DIGEST");
+});
+
+test("a split block rewinds to the same bits, in its own world and in a fresh one, and another block takes no snapshot of it", () => {
+  const { w, run } = splitting();
+  run(13);
+  assert.equal(w.splitBallPlace(0), "in");
+  const blob = w.snapshotWorld();
+  const go = (x) => { for (let i = 0; i < 40; i++) x.step(DT); return [Array.from(x.snapshotWorld()), splitOf(x), x.splitBallCompared(0)]; };
+  const later = go(w);
+  assert.notDeepEqual(later[0], Array.from(blob));
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(blob));
+  assert.deepEqual(go(w), later);
+  const fresh = splitting().w;
+  fresh.restoreWorld(blob);
+  assert.deepEqual(go(fresh), later);
+  let others = 0;
+  for (const o of [{ x: 0.5 }, { y: 2.5 }, { z: 0.5 }, { arm: 0.011 }, { width: 0.006 }, { height: 0.31 }, { notch: 0.0083 }, { notchDepth: 0.016 }, { cut: 0.195 }, { stiffness: 1.83e9 }, { toughness: 381 }, { density: 1200 }, { strength: 1.7e8 }, { friction: 0.25 }]) {
+    const x = splitWorld();
+    assert.equal(addSplit(x, o), 0);
+    x.addDynamicBody(0, 9, 0, 1);
+    x.addDynamicBody(1, 9, 0, 1);
+    const before = Array.from(x.snapshotWorld());
+    assert.throws(() => x.restoreWorld(blob), undefined, JSON.stringify(o));
+    assert.deepEqual(Array.from(x.snapshotWorld()), before);
+    others++;
+  }
+  assert.equal(others, Object.keys(SPLIT).length);
+});
