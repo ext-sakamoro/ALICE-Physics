@@ -8,7 +8,7 @@
 //! Run: `cargo run --release --example participant_split_block`
 
 use alice_physics_core::split_block::{
-    SplitArms, SplitBlock, SplitBlockConfig, SplitBlockError, SplitBlockParticipant,
+    SplitArms, SplitBlock, SplitBlockConfig, SplitBlockError, SplitBlockParticipant, SplitFall,
     SPLIT_BLOCK_OBS_DOWN, SPLIT_BLOCK_OBS_TIP, SPLIT_BLOCK_PARTICIPANT_KIND,
 };
 use alice_physics_core::world_participant::Observed;
@@ -70,11 +70,12 @@ fn push(arms: &SplitArms, down: Fix128, tip: Fix128) {
     };
     let newton = |v: Option<Fix128>| v.map_or("none".into(), |v| format!("{:.2} N", v.to_f64()));
     println!(
-        "    jammed at the first touch: {}; down it takes {}, rubbing takes {}; the arms push up with {:.2} N",
+        "    jammed at the first touch: {}; down it takes {}, rubbing takes {}; the arms push up with {:.2} N, rubbing takes {:.2} N of a way up",
         arms.jams(),
         newton(arms.down(&at)),
         newton(arms.rubbed_down(&at)),
-        arms.up(&at).to_f64()
+        arms.up(&at).to_f64(),
+        arms.rubbed_up(&at).to_f64()
     );
     if let Some(rest) = arms.falls_apart(&at) {
         println!(
@@ -92,8 +93,9 @@ fn tell(world: &mut PhysicsWorld, index: usize) -> Result<(), Failed> {
             let milli = |v: Fix128| v.to_f64() * 1e3;
             let books = b.ledger();
             println!(
-                "  friction {:.2}: crack at {:.1} mm, splitting {:.1} mJ, rubbed {:.1} mJ, lost {:.1} mJ, from others {:.1} mJ, in the arms {:.1} mJ",
+                "  friction {:.2}, upper face at {:.2} m: crack at {:.1} mm, splitting {:.1} mJ, rubbed {:.1} mJ, lost {:.1} mJ, from others {:.1} mJ, in the arms {:.1} mJ",
                 b.block().config().friction.to_f64(),
+                b.top().y.to_f64(),
                 milli(b.tip()),
                 milli(books.split),
                 milli(books.rubbed),
@@ -150,6 +152,20 @@ fn main() -> Result<(), Failed> {
         -arms.first_touch().to_f64() * 1e3,
         arms.fastest(block(24).cut).to_f64(),
         arms.deepest_by_hand().to_f64() * 1e3
+    );
+    // the law by itself, without a world: a ball a hand lets go in a fresh block
+    let law = SplitFall::new(
+        &arms,
+        Fix128::from_ratio(981, 100),
+        Fix128::from_ratio(1, 480),
+    )?;
+    let let_go = law
+        .put(Fix128::from_ratio(3, 100))
+        .ok_or("30 mm is too deep for a hand")?;
+    println!(
+        "let go 30 mm deep in a fresh block: the crack runs to {:.1} mm, the hand pays {:.1} mJ",
+        let_go.tip.to_f64() * 1e3,
+        let_go.others.to_f64() * 1e3
     );
 
     let mut world = PhysicsWorld::new(PhysicsConfig {
