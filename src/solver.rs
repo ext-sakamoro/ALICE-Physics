@@ -3668,18 +3668,19 @@ impl PhysicsWorld {
     /// a collision radius of its own and nothing else to meet others with: no convex
     /// collider, no distance field.
     fn ball_groups(&self, live: &[bool]) -> Vec<Option<usize>> {
-        let carriers: Vec<usize> = self
-            .sdf_colliders
-            .iter()
-            .map(|c| c.body_index)
-            .filter(|&i| i < self.bodies.len())
-            .collect();
+        let mut carries = vec![false; self.bodies.len()];
+        for c in &self.sdf_colliders {
+            // A field that stands still has no body.
+            if let Some(carrier) = carries.get_mut(c.body_index) {
+                *carrier = true;
+            }
+        }
         let ball = |i: &usize| {
             self.body_collision_radii
                 .get(*i)
                 .is_some_and(Option::is_some)
                 && self.body_colliders.get(*i).is_none_or(Option::is_none)
-                && !carriers.contains(i)
+                && !carries[*i]
         };
         let contacts: Vec<speed_groups::SpeedContact> = self
             .contact_constraints
@@ -3701,7 +3702,9 @@ impl PhysicsWorld {
     }
 
     /// The restitution of the block `first .. first + len` (one manifold),
-    /// solved together: the impulses `j ≥ 0` that raise each point's normal
+    /// solved together: the impulses `j ≥ lowest` (0, or `−λ / h` where the contact
+    /// takes back what the position solve gave; `None` is 0 everywhere, the rule of a group
+    /// with a body that is no ball) that raise each point's normal
     /// velocity to at least its target, through the coupling of the points
     /// ([`crate::xpbd_contact::block_lcp`], `d_k = target_k − vn_k`). One point
     /// after another, the first corner's impulse turned the body and the others
@@ -3710,8 +3713,8 @@ impl PhysicsWorld {
         &mut self,
         first: usize,
         len: usize,
-        ball: bool,
         targets: &[Fix128],
+        lowest: Option<&[Fix128]>,
         accumulated: &mut [Fix128],
         h: Fix128,
     ) {
@@ -3726,8 +3729,12 @@ impl PhysicsWorld {
         let mut n = [Vec3Fix::ZERO; BLOCK_MAX];
         let mut gap = [Fix128::ZERO; BLOCK_MAX];
         let mut old = [Fix128::ZERO; BLOCK_MAX];
+        let mut low = [Fix128::ZERO; BLOCK_MAX];
+        if let Some(lowest) = lowest {
+            low[..len].copy_from_slice(&lowest[first..first + len]);
+        }
         for k in 0..len {
-            let (r_a, r_b) = self.speed_arms(first + k, ball);
+            let (r_a, r_b) = self.speed_arms(first + k, lowest.is_some());
             ra[k] = r_a;
             rb[k] = r_b;
             n[k] = self.contact_constraints[first + k].contact.normal;
@@ -3735,7 +3742,7 @@ impl PhysicsWorld {
             gap[k] = targets[first + k] - vn;
             old[k] = accumulated[first + k];
         }
-        if (0..len).all(|k| gap[k] <= Fix128::ZERO && old[k].is_zero()) {
+        if (0..len).all(|k| gap[k] <= Fix128::ZERO && old[k] == low[k]) {
             return;
         }
         let mut big_a = crate::xpbd_contact::coupling(&a, &b, &ra, &rb, &n, len);
@@ -3748,30 +3755,40 @@ impl PhysicsWorld {
         // gives way by `α̃` per unit, as the position solve does. Solved in the
         // bodies' coordinates (`body_lcp`), so a symmetric face gets equal
         // impulses.
+        // Solved for the push above its lowest value, `T = J − lowest ≥ 0`:
+        // `(A + α̃ I) T = (target − vn) + A (J_old − lowest) − α̃ lowest`.
+        let mut alphas = [Fix128::ZERO; BLOCK_MAX];
         let mut d = [Fix128::ZERO; BLOCK_MAX];
         for k in 0..len {
-            let mut acc = gap[k];
-            for (m, o) in old.iter().enumerate().take(len) {
-                acc = acc + (big_a[k][m] * *o);
-            }
-            d[k] = acc;
-        }
-        let mut alphas = [Fix128::ZERO; BLOCK_MAX];
-        for (k, row) in big_a.iter_mut().enumerate().take(len) {
             alphas[k] = crate::xpbd_contact::compliance_over_h2(
                 self.contact_constraints[first + k].compliance,
                 h,
             );
+            let mut acc = gap[k] - alphas[k] * low[k];
+            for (m, o) in old.iter().enumerate().take(len) {
+                acc = acc + (big_a[k][m] * (*o - low[m]));
+            }
+            d[k] = acc;
+        }
+        for (k, row) in big_a.iter_mut().enumerate().take(len) {
             row[k] = row[k] + alphas[k];
         }
-        let solved = crate::xpbd_contact::body_lcp(&a, &b, &ra, &rb, &n, &alphas, &d, len)
-            .or_else(|| crate::xpbd_contact::block_lcp(&big_a, &d, len));
+        // The two searches try the sets with at least one pushing point. Bodies that leave
+        // every point even without a push have none: `T = 0`. A group with a body that is
+        // no ball keeps its impulses there.
+        let solved = if lowest.is_some() && d[..len].iter().all(|x| *x <= Fix128::ZERO) {
+            Some([Fix128::ZERO; BLOCK_MAX])
+        } else {
+            crate::xpbd_contact::body_lcp(&a, &b, &ra, &rb, &n, &alphas, &d, len)
+                .or_else(|| crate::xpbd_contact::block_lcp(&big_a, &d, len))
+        };
         let Some(j) = solved else {
             return;
         };
         for k in 0..len {
-            let change = j[k] - old[k];
-            accumulated[first + k] = j[k];
+            let total = j[k] + low[k];
+            let change = total - old[k];
+            accumulated[first + k] = total;
             if !change.is_zero() {
                 self.contact_velocity_impulse(first + k, ra[k], rb[k], n[k], change);
             }
@@ -6545,9 +6562,9 @@ impl PhysicsWorld {
         // The velocity is that of the contact point (`v + ω × r`, Müller et
         // al. 2020 eq. (29)) at the arms the position solve left.
         self.contact_pre_vn.clear();
-        for i in 0..num_contacts {
+        for (i, group) in groups.iter().enumerate() {
             let constraint = self.contact_constraints[i];
-            let (r_a, r_b) = self.speed_arms(i, groups[i].is_some());
+            let (r_a, r_b) = self.speed_arms(i, group.is_some());
             let relative = crate::xpbd_contact::point_velocity(
                 &self.contact_body(constraint.body_a),
                 &self.contact_body(constraint.body_b),
@@ -6661,17 +6678,36 @@ impl PhysicsWorld {
         // passes. One pass is the one-sided raise of the earlier solver; more
         // passes converge on the coupled problem (a stack: the upper contact's
         // impulse into the lower body is answered by the lower contact).
+        // Between balls the bound is on the contact's whole push of the substep,
+        // `λ / h + J ≥ 0`: what the position solve pushed too far apart is taken
+        // back and the contact never pulls. Which contacts, and with how many
+        // passes: `speed_groups`.
+        let bounces: Vec<bool> = targets.iter().map(|t| *t > Fix128::ZERO).collect();
+        let iterations = self.config.iterations.max(1);
+        let rules = speed_groups::speed_rules(self.bodies.len(), &groups, &bounces, iterations);
+        let lowest: Vec<Fix128> = rules
+            .iter()
+            .zip(&self.contact_constraints)
+            .map(|(rule, c)| {
+                if rule.takes_back {
+                    -(c.cached_lambda * inv_dt)
+                } else {
+                    Fix128::ZERO
+                }
+            })
+            .collect();
+        let passes = rules.iter().map(|rule| rule.passes).max().unwrap_or(0);
         let mut accumulated = vec![Fix128::ZERO; num_contacts];
-        for _ in 0..self.config.iterations.max(1) {
+        for pass in 0..passes {
             for i in 0..num_contacts {
-                if !live[i] {
+                if !live[i] || pass >= rules[i].passes {
                     continue;
                 }
                 let (first, len) = self.contact_block.get(i).copied().unwrap_or((i, 1));
                 if len > 1 {
                     if first == i {
-                        let ball = groups[i].is_some();
-                        self.block_restitution(first, len, ball, &targets, &mut accumulated, dt);
+                        let low = groups[i].is_some().then_some(&lowest[..]);
+                        self.block_restitution(first, len, &targets, low, &mut accumulated, dt);
                     }
                     continue;
                 }
@@ -6687,7 +6723,7 @@ impl PhysicsWorld {
                     continue;
                 }
                 let vn = crate::xpbd_contact::point_velocity(&body_a, &body_b, r_a, r_b).dot(n);
-                let total = (accumulated[i] + (targets[i] - vn) / w_n).max(Fix128::ZERO);
+                let total = (accumulated[i] + (targets[i] - vn) / w_n).max(lowest[i]);
                 let change = total - accumulated[i];
                 accumulated[i] = total;
                 if !change.is_zero() {
@@ -12513,9 +12549,8 @@ mod tests {
         assert!(world.set_body_shape(shaped, &cube));
         let carrier = world.add_body_with_radius(body(), Fix128::ONE);
         let field = crate::sdf_collider::ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
-        world.add_sdf_collider(
-            SdfCollider::new_dynamic(Box::new(field), carrier).expect("a field without walls"),
-        );
+        let field = SdfCollider::new_dynamic(Box::new(field), carrier).expect("no walls");
+        assert!(world.add_sdf_collider(field).is_ok());
         for (i, want) in [
             (ball, true),
             (bare, false),
@@ -12551,6 +12586,41 @@ mod tests {
         assert_eq!(world.speed_arms(0, true).0, v3(0, -1, 0));
         let turned = Vec3Fix::new(r(1, 8), -Fix128::ONE, Fix128::ZERO);
         assert_eq!(world.speed_arms(0, false).0, turned);
+    }
+
+    /// A ball of 1 kg between two fixed surfaces leaves both at 1 m/s, each of which may
+    /// take back 1/2 N·s: it takes all of it back and the ball keeps 1/2 m/s. Under the rule
+    /// for other bodies nothing is taken.
+    #[test]
+    fn a_ball_that_leaves_both_surfaces_gives_back_the_whole_push() {
+        for (lowest, left) in [(Some(&[-r(1, 2); 2][..]), r(1, 2)), (None, Fix128::ONE)] {
+            let mut world = quiet_world();
+            let ball = world.add_body_with_radius(
+                RigidBody::new_dynamic(v3(0, 0, 0), Fix128::ONE),
+                Fix128::ONE,
+            );
+            for normal in [v3(1, 0, 0), v3(0, 1, 0)] {
+                let contact = Contact {
+                    depth: Fix128::ZERO,
+                    normal,
+                    point_a: -normal,
+                    point_b: -normal,
+                };
+                world
+                    .contact_constraints
+                    .push(ContactConstraint::new(ball, STATIC_BODY, contact));
+            }
+            world.begin_contact_solve();
+            assert_eq!(world.contact_block, [(0, 2), (0, 2)]);
+            world.bodies[ball].velocity = v3(1, 1, 0);
+            let mut given = [Fix128::ZERO; 2];
+            world.block_restitution(0, 2, &[Fix128::ZERO; 2], lowest, &mut given, r(1, 4));
+            assert_eq!(
+                world.bodies[ball].velocity,
+                Vec3Fix::new(left, left, Fix128::ZERO)
+            );
+            assert_eq!(given, [left - Fix128::ONE; 2]);
+        }
     }
 
     #[test]

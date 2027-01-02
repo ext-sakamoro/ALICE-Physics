@@ -722,6 +722,112 @@ fn a_ball_that_spins_lands_like_one_whose_contact_point_slips() {
     assert!(red.is_empty(), "{}", red.join("\n"));
 }
 
+/// What friction did to a ball that hits a lying one aslant, over the momentum of the hit: by how
+/// much the push along the contact went over `mu` times the whole push of the substep along the
+/// normal, for the speed pass's own push and for the whole substep.
+struct Rubbed {
+    label: String,
+    pushes: usize,
+    own: f64,
+    whole: f64,
+}
+
+/// The ball of mass `ratio` comes with 4 m/s, `angle` off the vertical and `extra` along, on a
+/// ball of 1 kg that lies `aside` of its way. Its own speeds tell both pushes: what the place
+/// pass left is its way over `h`, the rest of the change is the speed pass's.
+fn rub(ratio: f64, mu: f64, e: f64, [angle, aside, extra]: [f64; 3], substeps: u32) -> Rubbed {
+    let h = 1.0 / 60.0 / f64::from(substeps);
+    let (mut w, m) = rough_world(G, 1, 1, mu, e);
+    add_flat_ground(&mut w);
+    let radius = LIGHT * ratio.cbrt();
+    let apart = radius + LIGHT;
+    let height = LIGHT + (apart * apart - aside * aside).sqrt() + 0.002;
+    let mut ids = Vec::new();
+    for (mass, r, x, y) in [(1.0, LIGHT, 0.0, LIGHT), (ratio, radius, aside, height)] {
+        let body = RigidBody::new_dynamic(Vec3Fix::new(fx(x), fx(y), Fix128::ZERO), fx(mass));
+        let id = w.add_body_with_radius(body, fx(r));
+        w.set_body_material(id, m);
+        ids.push(id);
+    }
+    w.bodies[ids[1]].velocity = Vec3Fix::new(
+        fx(extra - 4.0 * angle.sin()),
+        fx(-4.0 * angle.cos()),
+        Fix128::ZERO,
+    );
+    let read = |w: &PhysicsWorld| -> [[f64; 4]; 2] {
+        [ids[0], ids[1]].map(|i| {
+            let (x, v) = (w.bodies[i].position, w.bodies[i].velocity);
+            [x.x, x.y, v.x, v.y].map(Fix128::to_f64)
+        })
+    };
+    let (mut pushes, mut own, mut whole) = (0, f64::MIN, f64::MIN);
+    for _ in 0..9 * substeps {
+        let was = read(&w);
+        w.step(Fix128::from_ratio(1, i64::from(60 * substeps)))
+            .expect("nothing in this scene is refused");
+        let now = read(&w);
+        // The normal of the contact, at the places the balls would have reached.
+        let free = was.map(|[x, y, u, v]| [x + u * h, y + (v - G * h) * h]);
+        let between = [free[1][0] - free[0][0], free[1][1] - free[0][1]];
+        let far = between[0].hypot(between[1]);
+        let n = between.map(|x| x / far);
+        // Only while the ground is out of the ball's reach has it this one contact.
+        if free[1][1] - radius < 0.01 {
+            continue;
+        }
+        let change = [now[1][2] - was[1][2], now[1][3] - was[1][3] + G * h];
+        let push = change[0] * n[0] + change[1] * n[1];
+        if push < 1e-9 {
+            continue;
+        }
+        pushes += 1;
+        let along = |u: [f64; 2]| (u[0] * n[1] - u[1] * n[0]).abs();
+        let late = [
+            now[1][2] - (now[1][0] - was[1][0]) / h,
+            now[1][3] - (now[1][1] - was[1][1]) / h,
+        ];
+        own = own.max((along(late) - mu * push) / 4.0);
+        whole = whole.max((along(change) - mu * push) / 4.0);
+    }
+    Rubbed {
+        label: format!("rubbed {ratio}:1 mu {mu} e {e} angle {angle} aside {aside} extra {extra} substeps {substeps}"),
+        pushes,
+        own,
+        whole,
+    }
+}
+
+/// The speed pass's own friction push stays in the cone of the whole normal push. With the push
+/// of the place pass together it can go over it; that is printed.
+#[test]
+fn the_friction_of_the_speed_pass_stays_in_its_cone() {
+    let mut own = Bar::default();
+    let (mut over, mut most) = (0, 0.0_f64);
+    for ratio in [1.0, 8.0] {
+        for mu in [0.3, 0.6] {
+            for e in [0.0, 0.3] {
+                for angle in [0.0, 0.3, 0.8] {
+                    for aside in [0.0, 0.05] {
+                        for extra in [0.0, 2.0] {
+                            for substeps in [1, 4, 8] {
+                                let r = rub(ratio, mu, e, [angle, aside, extra], substeps);
+                                assert!(r.pushes > 0, "{}: the balls never met", r.label);
+                                // 1e-9 of the hit for the two ways of working out the normal.
+                                own.hold(&r.label, r.own - 1e-9);
+                                over += i32::from(r.whole > 1e-9);
+                                most = most.max(r.whole);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("WHOLE SUBSTEP over the cone in {over} of 288, most {most:.4} of the hit");
+    let red = own.close("the speed pass's own friction", 288);
+    assert!(red.is_empty(), "{}", red.join("\n"));
+}
+
 /// Worlds in which every group of touching bodies has a body that is no plain ball (a box, a
 /// body that carries a distance field, a body without a radius of its own), run for 10 s: the
 /// SHA-256 of all positions, turns and speeds.

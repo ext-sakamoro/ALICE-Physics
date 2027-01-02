@@ -28,7 +28,11 @@
 //!   at a closing point when `e > 0`, dynamic friction capped at `μ (λ/h + J)`.
 //!   In a group of touching bodies that are all balls the arms of the velocity
 //!   level, the approach speed `v̄` included, are not turned with the ball: its
-//!   contact point stays below it on the normal, so spin gives no normal speed.
+//!   contact point stays on the normal, so spin gives no normal speed.
+//!   There a point that does not bounce is bounded by its whole push instead,
+//!   `λ/h + J ≥ 0`, so what the position solve pushed too far is taken back;
+//!   such a group gets at least 8 passes, unless a point of it bounces in the
+//!   substep.
 //!   A speculative point (gap within `(|v_rel| + |ω| R) h + |g| h²`, for static
 //!   colliders, SDF fields and body pairs) is a contact whose target allows the
 //!   gap to close in one step; one that closes within the substep bounces from
