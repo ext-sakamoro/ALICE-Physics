@@ -144,8 +144,8 @@ fn main() {
     let ratio = Fix128::from_ratio;
     let arms = on_a_ball(&block(ratio(24, 100)));
     for (what, down) in [
-        ("crack at rest", ratio(1, 1000)),
-        ("crack going", ratio(5, 100)),
+        ("crack at rest (one look)", ratio(1, 1000)),
+        ("crack going (two looks)", ratio(5, 100)),
     ] {
         let rounds = 2000;
         let start = now();
@@ -153,6 +153,6 @@ fn main() {
             black_box(arms.touch(black_box(down), black_box(ratio(19, 100))));
         }
         let each = ms(start) * 1000.0 / f64::from(rounds);
-        println!("one look at the contact, {what}: {each:.2} us");
+        println!("one contact, {what}: {each:.2} us");
     }
 }

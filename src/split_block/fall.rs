@@ -1182,6 +1182,8 @@ impl Substep<'_> {
     /// From one place to the next, the rubbing summed at three places between them. On a way down
     /// the first of the four places at which friction closes bars it.
     fn go(&self, from: &Way, to: Fix128) -> Way {
+        #[cfg(all(test, feature = "std"))]
+        super::tally::part_of_a_way();
         let one = Fix128::ONE;
         let mu = self.friction;
         let down = to > from.down;
@@ -1248,6 +1250,8 @@ impl Substep<'_> {
 
     /// What rubs on a part of a way up, summed at three places.
     fn rubbed_up(&self, from: Fix128, to: Fix128) -> Fix128 {
+        #[cfg(all(test, feature = "std"))]
+        super::tally::part_of_a_way();
         let middle = (from + to).half();
         let reach = Fix128::from_ratio(3, 5).sqrt() * (from - to).half();
         let mut force = Fix128::ZERO;
@@ -1366,6 +1370,8 @@ impl Substep<'_> {
 
     /// On to a place on the same piece of the edge, the rubbing summed at two places.
     fn rise_in_a_piece(&self, from: Rise, to: Fix128, count: Fix128) -> Rise {
+        #[cfg(all(test, feature = "std"))]
+        super::tally::part_of_a_way();
         let long = to - from.by;
         let middle = self.ball.down - (from.by + to).half();
         let reach = long * Fix128::from_ratio(1, 12).sqrt();

@@ -67,6 +67,8 @@ pub(super) mod tally {
         pub searches: u32,
         /// Those of them that asked for a crack in balance: a second look, where it goes on.
         pub in_balance: u32,
+        /// Parts of a way whose rubbing was summed, downwards or up, coarsely or in full.
+        pub parts: u32,
     }
 
     std::thread_local! {
@@ -132,6 +134,10 @@ pub(super) mod tally {
             t.searches += 1;
             t.in_balance += u32::from(!tip_kept);
         });
+    }
+
+    pub fn part_of_a_way() {
+        TALLY.with_borrow_mut(|t| t.parts += 1);
     }
 
     pub fn way_up() {
@@ -981,13 +987,17 @@ fn the_frames_that_are_timed_take_no_more_looks_than_are_paid() {
             if self.print {
                 let (friction, other) = frame.drop;
                 println!(
-                    "looks\t{}\t{}\t{friction}\t{other}\t{}\t{}\t{state:016x}\t{}\t{}",
+                    "looks\t{}\t{}\t{friction}\t{other}\t{}\t{}\t{state:016x}\t{}\t{}\t{}\t{}\t{}\t{}",
                     frame.group,
                     frame.substeps,
                     frame.frame,
                     u8::from(frame.held),
                     took.searches,
-                    took.in_full
+                    took.in_full,
+                    took.in_balance,
+                    took.contact.looks,
+                    took.ways_up,
+                    took.parts
                 );
             }
             if self.groups.last().map(|g| (g.0, g.1)) != Some((frame.group, frame.substeps)) {

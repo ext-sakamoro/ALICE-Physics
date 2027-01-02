@@ -4,6 +4,7 @@
 //! |---|---|
 //! | places, speeds, tip and everything booked, in 75 scenes | a separate program of the same step in double precision, `tests/data/split_fall.tsv`, written before this step was compiled |
 //! | balls that slide along the width, in 60 scenes | the same program, `tests/data/split_fall_shut.tsv` |
+//! | in which substep friction closes and opens again on the way, in 307 drops | a scan of 241 places a part in a separate program, `tests/data/split_fall_closed.tsv` |
 //! | the books | motion, height, what the arms hold and all that was booked, added up here |
 //! | a ball that turns in the air at `-g h / 2` | the way of a free ball, `h (v + g h)` |
 //! | the longest substep | 1/240 s, compared exactly |
@@ -354,6 +355,45 @@ fn a_straight_ball_stays_straight() {
 /// Without the rule it is chance which halving meets the closed part, so which scenes have such a line
 /// changes with the last figures; where there is one, the rule moves a figure by 0.18 or more.
 const SHUT: &str = include_str!("data/split_fall_shut.tsv");
+
+/// Drops on whose way friction closes for a stretch and opens again, one a line: a scene as in
+/// [`REFERENCE`], the substep that has to say so and the substeps to run.
+const CLOSED: &str = include_str!("data/split_fall_closed.tsv");
+
+/// oracle: a scan of 241 places in each part of a way, in a separate program. Every drop says it
+/// with each of its inputs moved by a 1e-9 part too.
+///
+/// This tests the step, not what a page can meet: the block as a resident of a world refuses all of
+/// these blocks as too coarse for their substep, and 120,000 thrown drops into blocks that it takes
+/// had no such stretch. Two more drops of the same draw are left out: with their ball the arm in
+/// balance is shorter than six thicknesses, and `with_ball` refuses them.
+#[test]
+fn a_stretch_that_closes_and_opens_is_said_in_its_substep_and_in_no_other() {
+    let (mut drops, mut substeps) = (0, 0);
+    let mut red: Vec<String> = Vec::new();
+    for line in CLOSED.lines() {
+        let words: Vec<&str> = line.split('\t').collect();
+        assert_eq!(words.len(), 24, "{line}");
+        let (at, run): (u32, u32) = (words[22].parse().unwrap(), words[23].parse().unwrap());
+        assert!((1..=run).contains(&at), "{line}");
+        let mut scene = Scene::new(line);
+        assert!(scene.pushes.is_empty(), "{line}");
+        let said: Vec<u32> = (1..=run)
+            .filter(|_| scene.fall.step(&mut scene.ball, [Fix128::ZERO; 3]).shut)
+            .collect();
+        if said != [at] {
+            red.push(format!("{}: said in {said:?}, closed in {at}", scene.name));
+        }
+        drops += 1;
+        substeps += run;
+    }
+    println!(
+        "closed on the way: drops {drops}, substeps {substeps}, red {}",
+        red.len()
+    );
+    assert!(red.is_empty(), "{:#?}", &red[..red.len().min(40)]);
+    assert_eq!(drops, 307);
+}
 
 /// oracle: both directions. Where the step says nothing it gives the compared figures, and where it
 /// leaves them it says so; it says so nowhere else.
