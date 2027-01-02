@@ -28,9 +28,11 @@ use alice_physics_core::joint::{BallJoint, Joint};
 use alice_physics_core::material::{PhysicsMaterial, DEFAULT_MATERIAL};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::plane_collider::PlaneCollider;
+use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use alice_physics_core::shape::Shape;
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverBackend, SolverConfig};
 use alice_physics_core::static_collider::StaticCollider;
+use sha2::{Digest, Sha256};
 
 const G: f64 = 9.81;
 /// Speed passes of a group without a rebound.
@@ -635,8 +637,10 @@ fn a_ball_that_lands_aslant_loses_what_friction_can_take() {
     );
 }
 
-/// Worlds with a box in every group of touching bodies, run for 10 s: their state's digest.
-fn with_boxes() -> Vec<(String, String)> {
+/// Worlds in which every group of touching bodies has a body that is no plain ball (a box, a
+/// body that carries a distance field, a body without a radius of its own), run for 10 s: the
+/// SHA-256 of all positions, turns and speeds.
+fn with_others() -> Vec<(String, String)> {
     let level = Vec3Fix::UNIT_Y;
     let slope = Vec3Fix::new(fx(0.2), Fix128::ONE, Fix128::ZERO);
     let mut rows = Vec::new();
@@ -646,6 +650,8 @@ fn with_boxes() -> Vec<(String, String)> {
         "three boxes",
         "ball on a box",
         "heavy ball falling on a ball on a box",
+        "heavy ball falling on a ball with a field",
+        "body without a radius",
     ] {
         for e in [0.0, 0.3] {
             for substeps in [1, 4, 8] {
@@ -661,7 +667,11 @@ fn with_boxes() -> Vec<(String, String)> {
                 )));
                 let half = Vec3Fix::new(fx(0.5), fx(0.5), fx(0.5));
                 let cube = Shape::Box { half_extents: half };
-                let boxes = if name == "three boxes" { 3 } else { 1 };
+                let boxes = match name {
+                    "three boxes" => 3,
+                    _ if name.contains("box") => 1,
+                    _ => 0,
+                };
                 for k in 0..boxes {
                     let at = Vec3Fix::new(Fix128::ZERO, fx(0.65 + f64::from(k)), Fix128::ZERO);
                     let id = w
@@ -669,8 +679,27 @@ fn with_boxes() -> Vec<(String, String)> {
                         .expect("a solid cube");
                     w.set_body_material(id, m);
                 }
-                if name.contains("ball") {
+                if name.contains("ball on a box") {
                     add_resting(&mut w, m, &[(1.0, 0.0, 1.65)]);
+                }
+                if name.ends_with("field") {
+                    let ids = add_resting(&mut w, m, &[(1.0, 0.0, 0.5)]);
+                    let field = ClosureSdf::new(
+                        |x, y, z| (x * x + y * y + z * z).sqrt() - 0.5,
+                        |x, y, z| {
+                            let l = (x * x + y * y + z * z).sqrt().max(1e-6);
+                            (x / l, y / l, z / l)
+                        },
+                    );
+                    w.add_sdf_collider(
+                        SdfCollider::new_dynamic(Box::new(field), ids[0])
+                            .expect("a field without walls"),
+                    );
+                }
+                if name.starts_with("body") {
+                    let at = Vec3Fix::new(Fix128::ZERO, fx(1.0), Fix128::ZERO);
+                    let id = w.add_body(RigidBody::new_dynamic(at, Fix128::ONE));
+                    w.set_body_material(id, m);
                 }
                 if name.starts_with("heavy") {
                     add_resting(&mut w, m, &[(8.0, 0.0, 3.0)]);
@@ -679,11 +708,21 @@ fn with_boxes() -> Vec<(String, String)> {
                     w.step(Fix128::from_ratio(1, 60))
                         .expect("nothing in this scene is refused");
                 }
-                let digest: String = w
-                    .state_digest()
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect();
+                let mut hash = Sha256::new();
+                for b in &w.bodies {
+                    let q = b.rotation;
+                    for v in [b.position, b.velocity, b.angular_velocity] {
+                        for x in [v.x, v.y, v.z] {
+                            hash.update(x.hi.to_le_bytes());
+                            hash.update(x.lo.to_le_bytes());
+                        }
+                    }
+                    for x in [q.x, q.y, q.z, q.w] {
+                        hash.update(x.hi.to_le_bytes());
+                        hash.update(x.lo.to_le_bytes());
+                    }
+                }
+                let digest = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
                 rows.push((format!("{name} e {e} substeps {substeps}"), digest));
             }
         }
@@ -711,9 +750,9 @@ fn print_the_rows_held_against_the_engine_before() {
         println!("BEFORE\t{name}\t{}", read.join("\t"));
     }
     assert_eq!(rows.len(), 4 * 192 + 272 + 324 + 72 + 216);
-    let boxes = with_boxes();
-    for (name, digest) in &boxes {
+    let others = with_others();
+    for (name, digest) in &others {
         println!("BEFORE\tbits {name}\t{digest}");
     }
-    assert_eq!(boxes.len(), 30);
+    assert_eq!(others.len(), 42);
 }
