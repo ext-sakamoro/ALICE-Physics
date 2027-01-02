@@ -1,0 +1,15 @@
+[package]
+name = "speed-pass-cost"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# the library before the change
+before = { package = "alice-physics-core", git = "https://github.com/ext-sakamoro/ALICE-Physics", rev = "2ba3e8c368066041b472a62047d34a93eab14657" }
+after = { package = "alice-physics-core", path = "../.." }
+
+[profile.release]
+opt-level = 3
