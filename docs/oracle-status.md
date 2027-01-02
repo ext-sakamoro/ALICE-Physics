@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7236 |
+| 🟢 Not ignored (run by CI) | 7240 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7380** |
+| **Total** | **7384** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -213,7 +213,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7236)
+## 🟢 Not ignored (7240)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -706,6 +706,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sdf_dynamic_collider_pose.rs` | 4 |
 | `analytic_shaped_static_contact.rs` | 4 |
 | `analytic_slider_reaction_limit.rs` | 4 |
+| `analytic_speed_pass_balls.rs` | 4 |
 | `analytic_static_plane_side.rs` | 4 |
 | `analytic_step_default_projection.rs` | 4 |
 | `analytic_vec_small_length.rs` | 4 |
